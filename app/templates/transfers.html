@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<header class="topbar"><div><p class="eyebrow">OMBORLARARO</p><h1>Mahsulot ko‘chirish</h1><p class="muted">Bir ombordan boshqasiga mahsulot o‘tkazing.</p></div></header>
+<div class="panel"><h2>Yangi ko‘chirish</h2><form class="formgrid" method="post">
+<label>Mahsulot<select name="product_id">{% for p in products %}<option value="{{ p.id }}">{{ p.sku }} — {{ p.name }}</option>{% endfor %}</select></label>
+<label>Qayerdan<select name="from_warehouse">{% for w in warehouses %}<option value="{{ w.id }}">{{ w.name }}</option>{% endfor %}</select></label>
+<label>Qayerga<select name="to_warehouse">{% for w in warehouses %}<option value="{{ w.id }}">{{ w.name }}</option>{% endfor %}</select></label>
+<label>Miqdor<input name="quantity" type="number" min="0.001" step="0.001" required></label>
+<button class="btn primary">Ko‘chirishni tasdiqlash</button></form></div>
+{% endblock %}

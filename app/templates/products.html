@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<header class="topbar"><div><p class="eyebrow">MAHSULOTLAR</p><h1>Mahsulotlar katalogi</h1><p class="muted">Model, ichki kod va o‘lchov birligini saqlang.</p></div></header>
+<div class="panel"><h2>Yangi mahsulot</h2><form class="formrow" method="post"><input name="sku" placeholder="SKU / model kodi" required><input name="name" placeholder="Mahsulot nomi" required><input name="unit" placeholder="Birlik (dona, kg...)" value="dona"><button class="btn primary">Saqlash</button></form></div>
+<div class="panel"><h2>Katalog</h2><table><tr><th>Kod</th><th>Mahsulot</th><th>Birlik</th></tr>{% for x in items %}<tr><td>{{ x.sku }}</td><td>{{ x.name }}</td><td>{{ x.unit }}</td></tr>{% else %}<tr><td colspan="3" class="empty">Mahsulotlar hali kiritilmagan.</td></tr>{% endfor %}</table></div>
+{% endblock %}

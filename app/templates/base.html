@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title or "Tel Torg" }}</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{% if user %}
+<aside class="sidebar">
+  <div class="brand"><span class="brandmark">TT</span><div><b>Tel Torg</b><small>Management</small></div></div>
+  <nav>
+    <a href="/">▦ Bosh sahifa</a><a href="/warehouses">▣ Omborlar</a>
+    <a href="/products">▤ Mahsulotlar</a><a href="/partners">♙ Hamkorlar</a>
+    <a href="/movements">⇅ Kirim / chiqim</a><a href="/transfers">⇄ Ko‘chirish</a>
+    <a href="/stock">▥ Ombor qoldig‘i</a><a href="/payments">＄ To‘lovlar</a>
+  </nav>
+  <a class="logout" href="/logout">Chiqish ↗</a>
+</aside>
+{% endif %}
+<main class="{% if user %}main{% else %}authmain{% endif %}">
+{% block content %}{% endblock %}
+</main>
+</body></html>

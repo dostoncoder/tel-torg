@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<div class="login-wrap"><div class="login-card">
+<div class="brand center"><span class="brandmark">TT</span><div><b>Tel Torg</b><small>Ombor va moliya boshqaruvi</small></div></div>
+<h1>Tizimga kirish</h1><p class="muted">Davom etish uchun login va parolingizni kiriting.</p>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/login"><label>Login</label><input name="username" required>
+<label>Parol</label><input name="password" type="password" required>
+<button class="btn primary full">Kirish</button></form>
+<p class="hint">Dastlabki login/parol .env faylida sozlanadi.</p>
+</div></div>{% endblock %}

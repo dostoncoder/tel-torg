@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block content %}
+<header class="topbar"><div><p class="eyebrow">QOLDIQLAR</p><h1>Ombor qoldig‘i</h1><p class="muted">Har bir mahsulotning har bir ombordagi miqdori.</p></div></header>
+<div class="panel"><table><tr><th>Ombor</th><th>Mahsulot</th><th>Kod</th><th>Qoldiq</th></tr>{% for x in rows %}<tr><td>{{ x.warehouse }}</td><td>{{ x.product }}</td><td>{{ x.sku }}</td><td><b>{{ x.qty }} {{ x.unit }}</b></td></tr>{% else %}<tr><td colspan="4" class="empty">Qoldiq ko‘rsatish uchun avval mahsulot, ombor va kirim kiriting.</td></tr>{% endfor %}</table></div>
+{% endblock %}

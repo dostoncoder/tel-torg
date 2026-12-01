@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<header class="topbar"><div><p class="eyebrow">MOLIYA</p><h1>To‘lovlar</h1><p class="muted">Hamkor bilan pul harakatlarini qayd eting.</p></div></header>
+<div class="panel"><h2>Yangi to‘lov</h2><form class="formgrid" method="post">
+<label>Hamkor<select name="partner_id" required>{% for x in partners %}<option value="{{ x.id }}">{{ x.name }}</option>{% endfor %}</select></label>
+<label>Yo‘nalish<select name="direction"><option value="TO_PARTNER">Hamkorga pul berdik</option><option value="FROM_PARTNER">Hamkordan pul oldik</option></select></label>
+<label>Summa<input name="amount" type="number" min="0.01" step="0.01" required></label>
+<label>Valyuta<select name="currency"><option value="UZS">UZS</option><option value="USD">USD</option></select></label>
+<label>Izoh<input name="note" placeholder="To‘lov izohi"></label><button class="btn primary">To‘lovni saqlash</button></form></div>
+<div class="panel"><h2>To‘lovlar tarixi</h2><table><tr><th>Sana</th><th>Hamkor ID</th><th>Yo‘nalish</th><th>Summa</th><th>Izoh</th></tr>{% for x in items %}<tr><td>{{ x.created_at.strftime("%d.%m.%Y %H:%M") }}</td><td>{{ x.partner_id }}</td><td>{{ x.direction }}</td><td>{{ x.amount }} {{ x.currency }}</td><td>{{ x.note }}</td></tr>{% else %}<tr><td colspan="5" class="empty">To‘lovlar yo‘q.</td></tr>{% endfor %}</table></div>
+{% endblock %}

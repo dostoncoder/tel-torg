@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block content %}
+<header class="topbar"><div><p class="eyebrow">OMBOR AMALIYOTLARI</p><h1>Kirim / chiqim</h1><p class="muted">Har bir mahsulot harakatini qayd eting.</p></div></header>
+{% if request.query_params.get('error') %}<div class="alert">Ma’lumot xato yoki omborda yetarli qoldiq yo‘q.</div>{% endif %}
+<div class="panel"><h2>Yangi amaliyot</h2>
+<form class="formgrid" method="post">
+<label>Mahsulot<select name="product_id" required>{% for x in products %}<option value="{{ x.id }}">{{ x.sku }} — {{ x.name }}</option>{% endfor %}</select></label>
+<label>Ombor<select name="warehouse_id" required>{% for x in warehouses %}<option value="{{ x.id }}">{{ x.name }}</option>{% endfor %}</select></label>
+<label>Amaliyot turi<select name="movement_type"><option value="IN">Kirim</option><option value="OUT">Chiqim</option></select></label>
+<label>Miqdor<input name="quantity" type="number" min="0.001" step="0.001" required></label>
+<label>Birlik narxi<input name="unit_price" type="number" min="0" step="0.01" value="0"></label>
+<label>Valyuta<select name="currency"><option value="UZS">UZS</option><option value="USD">USD</option></select></label>
+<label>Hamkor<select name="partner_id"><option value="">Tanlanmagan</option>{% for x in partners %}<option value="{{ x.id }}">{{ x.name }}</option>{% endfor %}</select></label>
+<label>Izoh<input name="note" placeholder="Qo‘shimcha ma’lumot"></label>
+<button class="btn primary">Amaliyotni saqlash</button></form></div>
+<div class="panel"><h2>Oxirgi amaliyotlar</h2><div class="tablewrap"><table><tr><th>Sana</th><th>Mahsulot</th><th>Ombor</th><th>Tur</th><th>Miqdor</th><th>Narx</th><th>Hamkor</th></tr>
+{% for m in items %}<tr><td>{{ m.created_at.strftime("%d.%m.%Y %H:%M") }}</td><td>{{ m.product.name }}</td><td>{{ m.warehouse.name }}</td><td>{{ m.movement_type }}</td><td>{{ m.quantity }}</td><td>{{ m.unit_price }} {{ m.currency }}</td><td>{{ m.partner.name if m.partner else "—" }}</td></tr>{% else %}<tr><td colspan="7" class="empty">Amaliyot yo‘q.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}
