@@ -1,16 +1,16 @@
-
-
 import asyncio
+from decimal import Decimal, InvalidOperation
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from sqlalchemy import func, or_
 
 from .config import settings
 from .db import SessionLocal
-from .models import Product
+from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog
 
 
 class ProductForm(StatesGroup):
@@ -19,186 +19,608 @@ class ProductForm(StatesGroup):
     unit = State()
     note = State()
 
+class WarehouseForm(StatesGroup):
+    name = State()
+    location = State()
 
-menu = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="📦 Mahsulotlar"), KeyboardButton(text="🏬 Omborlar")],
-        [KeyboardButton(text="🤝 Hamkorlar"), KeyboardButton(text="💳 To‘lovlar")],
-        [KeyboardButton(text="📥 Kirim"), KeyboardButton(text="📤 Chiqim")],
-        [KeyboardButton(text="🔄 Omborlararo o'tkazma"), KeyboardButton(text="📊 Hisobot")],
-        [KeyboardButton(text="🌐 Web panel")],
-    ],
-    resize_keyboard=True
-)
+class PartnerForm(StatesGroup):
+    name = State()
+    phone = State()
+    chat_id = State()
 
-product_menu = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="➕ Mahsulot qo‘shish")],
-        [KeyboardButton(text="📋 Mahsulotlar ro‘yxati")],
-        [KeyboardButton(text="🔎 Mahsulot qidirish")],
-        [KeyboardButton(text="⬅️ Bosh menyu")],
-    ],
-    resize_keyboard=True
-)
+class SearchForm(StatesGroup):
+    query = State()
 
+class MovementForm(StatesGroup):
+    product = State()
+    warehouse = State()
+    quantity = State()
+    price = State()
+    currency = State()
+    partner = State()
+    note = State()
+
+class PaymentForm(StatesGroup):
+    partner = State()
+    direction = State()
+    amount = State()
+    currency = State()
+    note = State()
+
+class TransferForm(StatesGroup):
+    product = State()
+    source = State()
+    destination = State()
+    quantity = State()
+
+
+def kb(rows):
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=x) for x in row] for row in rows],
+        resize_keyboard=True
+    )
+
+MENU = kb([
+    ["📦 Mahsulotlar", "🏬 Omborlar"],
+    ["🤝 Hamkorlar", "💳 To‘lovlar"],
+    ["📥 Kirim", "📤 Chiqim"],
+    ["🔄 Omborlararo o'tkazma", "📊 Hisobot"],
+    ["📦 Ombor qoldig‘i", "🌐 Web panel"],
+])
+PRODUCT_MENU = kb([
+    ["➕ Mahsulot qo‘shish", "📋 Mahsulotlar ro‘yxati"],
+    ["🔎 Mahsulot qidirish", "⬅️ Bosh menyu"],
+])
+WAREHOUSE_MENU = kb([
+    ["➕ Ombor qo‘shish", "📋 Omborlar ro‘yxati"],
+    ["⬅️ Bosh menyu"],
+])
+PARTNER_MENU = kb([
+    ["➕ Hamkor qo‘shish", "📋 Hamkorlar ro‘yxati"],
+    ["🔎 Hamkor qidirish", "⬅️ Bosh menyu"],
+])
+CANCEL = kb([["❌ Bekor qilish"], ["⬅️ Bosh menyu"]])
 dp = Dispatcher()
 
 
+def parse_positive(value, label="Miqdor"):
+    try:
+        n = Decimal(value.replace(",", ".").replace(" ", ""))
+        if not n.is_finite() or n <= 0:
+            raise ValueError
+        return n
+    except (InvalidOperation, ValueError, AttributeError):
+        raise ValueError(f"{label} noldan katta son bo‘lishi kerak.")
+
+
+def stock_balance(db, product_id, warehouse_id):
+    rows = db.query(StockMovement.movement_type, func.sum(StockMovement.quantity)).filter(
+        StockMovement.product_id == product_id,
+        StockMovement.warehouse_id == warehouse_id
+    ).group_by(StockMovement.movement_type).all()
+    plus = sum((v or Decimal("0")) for t, v in rows if t in ("IN", "TRANSFER_IN"))
+    minus = sum((v or Decimal("0")) for t, v in rows if t in ("OUT", "TRANSFER_OUT"))
+    return Decimal(plus) - Decimal(minus)
+
+
+def audit(db, action, details):
+    db.add(AuditLog(action=action, details=details))
+
+
+async def ask_choice(message, title, rows):
+    if not rows:
+        await message.answer("Avval ushbu bo‘limga ma’lumot kiriting.")
+        return False
+    await message.answer(title + "\n" + "\n".join(f"{x.id}. {x.name}" for x in rows))
+    return True
+
+
 @dp.message(CommandStart())
-async def start(message: Message):
+async def start(message: Message, state: FSMContext):
+    await state.clear()
     await message.answer(
-        "Assalomu alaykum! Tel Torg boshqaruv botiga xush kelibsiz.",
-        reply_markup=menu
+        "Assalomu alaykum! Tel Torg boshqaruv botiga xush kelibsiz.\n"
+        "Kerakli bo‘limni tanlang. Barcha kiritilgan ma’lumotlar umumiy bazaga saqlanadi.",
+        reply_markup=MENU
     )
 
-
-@dp.message(F.text == "📦 Mahsulotlar")
-async def products_menu(message: Message):
-    await message.answer("Mahsulotlar bo‘limi:", reply_markup=product_menu)
-
-
+@dp.message(Command("menu"))
 @dp.message(F.text == "⬅️ Bosh menyu")
-async def back_menu(message: Message):
-    await message.answer("Bosh menyu:", reply_markup=menu)
+async def main_menu(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("Bosh menyu:", reply_markup=MENU)
 
+@dp.message(F.text == "❌ Bekor qilish")
+async def cancel(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("Amaliyot bekor qilindi.", reply_markup=MENU)
+
+# PRODUCTS
+@dp.message(F.text == "📦 Mahsulotlar")
+async def products_menu(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("Mahsulotlar bo‘limi:", reply_markup=PRODUCT_MENU)
 
 @dp.message(F.text == "➕ Mahsulot qo‘shish")
-async def add_product(message: Message, state: FSMContext):
+async def product_add_start(message: Message, state: FSMContext):
     await state.set_state(ProductForm.sku)
-    await message.answer("Mahsulot kodini (SKU) kiriting:")
-
+    await message.answer("Mahsulot SKU/kodini kiriting:", reply_markup=CANCEL)
 
 @dp.message(ProductForm.sku)
 async def product_sku(message: Message, state: FSMContext):
-    sku = message.text.strip()
-
+    sku = (message.text or "").strip()
+    if not sku or len(sku) > 80:
+        await message.answer("Kod 1–80 belgidan iborat bo‘lsin.")
+        return
     db = SessionLocal()
     try:
-        exists = db.query(Product).filter(Product.sku == sku).first()
+        if db.query(Product).filter_by(sku=sku).first():
+            await message.answer("Bu kod allaqachon mavjud. Boshqa kod kiriting:")
+            return
     finally:
         db.close()
-
-    if exists:
-        await message.answer("Bu mahsulot kodi mavjud. Boshqa kod kiriting:")
-        return
-
     await state.update_data(sku=sku)
     await state.set_state(ProductForm.name)
     await message.answer("Mahsulot nomini kiriting:")
 
-
 @dp.message(ProductForm.name)
 async def product_name(message: Message, state: FSMContext):
-    await state.update_data(name=message.text.strip())
+    name = (message.text or "").strip()
+    if not name:
+        await message.answer("Mahsulot nomi bo‘sh bo‘lmasin.")
+        return
+    await state.update_data(name=name)
     await state.set_state(ProductForm.unit)
-    await message.answer("O‘lchov birligini kiriting (dona, kg, litr va hokazo):")
-
+    await message.answer("O‘lchov birligi (dona, kg, litr...):")
 
 @dp.message(ProductForm.unit)
 async def product_unit(message: Message, state: FSMContext):
-    await state.update_data(unit=message.text.strip())
+    unit = (message.text or "").strip() or "dona"
+    await state.update_data(unit=unit)
     await state.set_state(ProductForm.note)
-    await message.answer("Izoh kiriting. Izoh bo‘lmasa - belgisi yuboring:")
-
+    await message.answer("Izoh kiriting. Izoh bo‘lmasa - yuboring:")
 
 @dp.message(ProductForm.note)
 async def product_note(message: Message, state: FSMContext):
     data = await state.get_data()
-    note = "" if message.text.strip() == "-" else message.text.strip()
-
+    note = "" if (message.text or "").strip() == "-" else (message.text or "").strip()
     db = SessionLocal()
     try:
-        product = Product(
-            sku=data["sku"],
-            name=data["name"],
-            unit=data["unit"],
-            note=note
-        )
-        db.add(product)
+        obj = Product(sku=data["sku"], name=data["name"], unit=data["unit"], note=note)
+        db.add(obj)
+        audit(db, "product_created", f'{data["sku"]}: {data["name"]}')
         db.commit()
-        await message.answer(
-            f"✅ Mahsulot saqlandi!\n\n"
-            f"Kod: {data['sku']}\n"
-            f"Nomi: {data['name']}\n"
-            f"O‘lchov: {data['unit']}",
-            reply_markup=product_menu
-        )
+        await message.answer(f"✅ Mahsulot saqlandi\nKod: {obj.sku}\nNomi: {obj.name}\nBirlik: {obj.unit}", reply_markup=PRODUCT_MENU)
     except Exception as e:
         db.rollback()
-        await message.answer(f"Xatolik: {e}")
+        await message.answer(f"Saqlashda xatolik: {e}", reply_markup=PRODUCT_MENU)
     finally:
         db.close()
         await state.clear()
-
 
 @dp.message(F.text == "📋 Mahsulotlar ro‘yxati")
 async def product_list(message: Message):
     db = SessionLocal()
     try:
-        products = db.query(Product).order_by(Product.id.desc()).limit(30).all()
-
-        if not products:
-            await message.answer("Hozircha mahsulotlar mavjud emas.")
-            return
-
-        text = "📋 MAHSULOTLAR RO‘YXATI:\n\n"
-        for p in products:
-            text += f"🔹 {p.name}\nKod: {p.sku}\nO‘lchov: {p.unit}\n\n"
-
-        await message.answer(text)
+        rows = db.query(Product).order_by(Product.name).limit(50).all()
+        if not rows:
+            await message.answer("Mahsulotlar hali kiritilmagan.")
+        else:
+            txt = "📋 MAHSULOTLAR\n\n" + "\n\n".join(
+                f"#{p.id} | {p.name}\nKod: {p.sku} | Birlik: {p.unit}" for p in rows)
+            await message.answer(txt[:4000])
     finally:
         db.close()
 
-
 @dp.message(F.text == "🔎 Mahsulot qidirish")
-async def search_product(message: Message, state: FSMContext):
-    await state.set_state("search_product")
-    await message.answer("Mahsulot nomi yoki kodini kiriting:")
+async def product_search_start(message: Message, state: FSMContext):
+    await state.set_state(SearchForm.query)
+    await state.update_data(search_type="product")
+    await message.answer("Mahsulot nomi yoki SKU kodini kiriting:", reply_markup=CANCEL)
 
-
-@dp.message(F.state == "search_product")
-async def search_result(message: Message, state: FSMContext):
-    query = message.text.strip()
-
+@dp.message(SearchForm.query)
+async def search_query(message: Message, state: FSMContext):
+    data = await state.get_data()
+    q = (message.text or "").strip()
     db = SessionLocal()
     try:
-        products = db.query(Product).filter(
-            (Product.name.ilike(f"%{query}%")) |
-            (Product.sku.ilike(f"%{query}%"))
-        ).limit(20).all()
-
-        if not products:
-            await message.answer("Mahsulot topilmadi.")
+        if data.get("search_type") == "partner":
+            rows = db.query(Partner).filter(or_(Partner.name.ilike(f"%{q}%"), Partner.phone.ilike(f"%{q}%"))).limit(20).all()
+            result = "\n\n".join(f"#{x.id} {x.name}\nTel: {x.phone or '-'}" for x in rows)
         else:
-            for p in products:
-                await message.answer(
-                    f"📦 {p.name}\nKod: {p.sku}\nO‘lchov: {p.unit}\nIzoh: {p.note or '-'}"
-                )
+            rows = db.query(Product).filter(or_(Product.name.ilike(f"%{q}%"), Product.sku.ilike(f"%{q}%"))).limit(20).all()
+            result = "\n\n".join(f"#{x.id} {x.name}\nKod: {x.sku} | {x.unit}" for x in rows)
+        await message.answer(result[:4000] if result else "Hech narsa topilmadi.")
     finally:
         db.close()
         await state.clear()
 
+# WAREHOUSES
+@dp.message(F.text == "🏬 Omborlar")
+async def warehouses_menu(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("Omborlar bo‘limi:", reply_markup=WAREHOUSE_MENU)
+
+@dp.message(F.text == "➕ Ombor qo‘shish")
+async def warehouse_add_start(message: Message, state: FSMContext):
+    await state.set_state(WarehouseForm.name)
+    await message.answer("Yangi ombor nomini kiriting:", reply_markup=CANCEL)
+
+@dp.message(WarehouseForm.name)
+async def warehouse_name(message: Message, state: FSMContext):
+    name = (message.text or "").strip()
+    if not name:
+        await message.answer("Ombor nomi bo‘sh bo‘lmasin.")
+        return
+    await state.update_data(name=name)
+    await state.set_state(WarehouseForm.location)
+    await message.answer("Manzil yoki izoh kiriting. Bo‘lmasa - yuboring:")
+
+@dp.message(WarehouseForm.location)
+async def warehouse_location(message: Message, state: FSMContext):
+    data = await state.get_data()
+    location = "" if (message.text or "").strip() == "-" else (message.text or "").strip()
+    db = SessionLocal()
+    try:
+        if db.query(Warehouse).filter_by(name=data["name"]).first():
+            await message.answer("Bunday ombor mavjud.", reply_markup=WAREHOUSE_MENU)
+        else:
+            db.add(Warehouse(name=data["name"], location=location))
+            audit(db, "warehouse_created", data["name"])
+            db.commit()
+            await message.answer("✅ Ombor saqlandi.", reply_markup=WAREHOUSE_MENU)
+    except Exception as e:
+        db.rollback()
+        await message.answer(f"Xatolik: {e}", reply_markup=WAREHOUSE_MENU)
+    finally:
+        db.close()
+        await state.clear()
+
+@dp.message(F.text == "📋 Omborlar ro‘yxati")
+async def warehouse_list(message: Message):
+    db = SessionLocal()
+    try:
+        rows = db.query(Warehouse).order_by(Warehouse.name).all()
+        await message.answer("🏬 OMBORLAR\n\n" + ("\n".join(f"#{x.id} {x.name} — {x.location or '-'}" for x in rows) if rows else "Omborlar yo‘q."))
+    finally:
+        db.close()
+
+# PARTNERS
+@dp.message(F.text == "🤝 Hamkorlar")
+async def partners_menu(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("Hamkorlar bo‘limi:", reply_markup=PARTNER_MENU)
+
+@dp.message(F.text == "➕ Hamkor qo‘shish")
+async def partner_add_start(message: Message, state: FSMContext):
+    await state.set_state(PartnerForm.name)
+    await message.answer("Hamkor nomini kiriting:", reply_markup=CANCEL)
+
+@dp.message(PartnerForm.name)
+async def partner_name(message: Message, state: FSMContext):
+    await state.update_data(name=(message.text or "").strip())
+    await state.set_state(PartnerForm.phone)
+    await message.answer("Telefon raqami yoki - :")
+
+@dp.message(PartnerForm.phone)
+async def partner_phone(message: Message, state: FSMContext):
+    await state.update_data(phone="" if (message.text or "").strip()=="-" else (message.text or "").strip())
+    await state.set_state(PartnerForm.chat_id)
+    await message.answer("Telegram chat ID yoki - :")
+
+@dp.message(PartnerForm.chat_id)
+async def partner_chat_id(message: Message, state: FSMContext):
+    data = await state.get_data()
+    chat_id = "" if (message.text or "").strip()=="-" else (message.text or "").strip()
+    db = SessionLocal()
+    try:
+        obj = Partner(name=data["name"], phone=data["phone"], telegram_chat_id=chat_id)
+        db.add(obj)
+        audit(db, "partner_created", data["name"])
+        db.commit()
+        await message.answer(f"✅ Hamkor saqlandi: {obj.name}\nID: {obj.id}", reply_markup=PARTNER_MENU)
+    except Exception as e:
+        db.rollback()
+        await message.answer(f"Xatolik: {e}", reply_markup=PARTNER_MENU)
+    finally:
+        db.close()
+        await state.clear()
+
+@dp.message(F.text == "📋 Hamkorlar ro‘yxati")
+async def partner_list(message: Message):
+    db = SessionLocal()
+    try:
+        rows = db.query(Partner).order_by(Partner.name).limit(50).all()
+        await message.answer("🤝 HAMKORLAR\n\n" + ("\n\n".join(f"#{x.id} {x.name}\nTel: {x.phone or '-'}" for x in rows) if rows else "Hamkorlar yo‘q."))
+    finally:
+        db.close()
+
+@dp.message(F.text == "🔎 Hamkor qidirish")
+async def partner_search_start(message: Message, state: FSMContext):
+    await state.set_state(SearchForm.query)
+    await state.update_data(search_type="partner")
+    await message.answer("Hamkor nomi yoki telefonini kiriting:", reply_markup=CANCEL)
+
+# STOCK / IN / OUT
+async def begin_movement(message, state, kind):
+    db = SessionLocal()
+    try:
+        products = db.query(Product).order_by(Product.name).all()
+        if not products:
+            await message.answer("Avval mahsulot qo‘shing.", reply_markup=MENU); return
+        await state.update_data(kind=kind)
+        await state.set_state(MovementForm.product)
+        await message.answer("Mahsulot ID raqamini tanlang:\n" + "\n".join(f"{p.id}. {p.name} ({p.sku})" for p in products[:50]), reply_markup=CANCEL)
+    finally:
+        db.close()
+
+@dp.message(F.text == "📥 Kirim")
+async def movement_in(message: Message, state: FSMContext):
+    await begin_movement(message, state, "IN")
+
+@dp.message(F.text == "📤 Chiqim")
+async def movement_out(message: Message, state: FSMContext):
+    await begin_movement(message, state, "OUT")
+
+@dp.message(MovementForm.product)
+async def movement_product(message: Message, state: FSMContext):
+    try: pid = int(message.text)
+    except: await message.answer("Mahsulot ID raqamini yuboring."); return
+    db=SessionLocal()
+    try:
+        if not db.get(Product,pid): await message.answer("Mahsulot topilmadi."); return
+        warehouses=db.query(Warehouse).order_by(Warehouse.name).all()
+        if not warehouses: await message.answer("Avval ombor qo‘shing.",reply_markup=MENU); await state.clear(); return
+        await state.update_data(product_id=pid)
+        await state.set_state(MovementForm.warehouse)
+        await message.answer("Ombor ID raqamini tanlang:\n"+"\n".join(f"{w.id}. {w.name}" for w in warehouses))
+    finally: db.close()
+
+@dp.message(MovementForm.warehouse)
+async def movement_warehouse(message: Message, state: FSMContext):
+    try: wid=int(message.text)
+    except: await message.answer("Ombor ID raqamini yuboring."); return
+    db=SessionLocal()
+    try:
+        if not db.get(Warehouse,wid): await message.answer("Ombor topilmadi."); return
+    finally: db.close()
+    await state.update_data(warehouse_id=wid)
+    await state.set_state(MovementForm.quantity)
+    await message.answer("Miqdorni kiriting:")
+
+@dp.message(MovementForm.quantity)
+async def movement_quantity(message: Message, state: FSMContext):
+    try: qty=parse_positive(message.text)
+    except ValueError as e: await message.answer(str(e)); return
+    data=await state.get_data()
+    if data["kind"]=="OUT":
+        db=SessionLocal()
+        try:
+            if stock_balance(db,data["product_id"],data["warehouse_id"]) < qty:
+                await message.answer("Omborda buncha mahsulot yo‘q. Qoldiqni tekshirib, miqdorni qayta kiriting."); return
+        finally: db.close()
+    await state.update_data(quantity=str(qty))
+    await state.set_state(MovementForm.price)
+    await message.answer("Birlik narxini kiriting (bo‘lmasa 0):")
+
+@dp.message(MovementForm.price)
+async def movement_price(message: Message, state: FSMContext):
+    try:
+        price=Decimal((message.text or "0").replace(",","."))
+        if price<0: raise ValueError()
+    except: await message.answer("Narxni raqamda kiriting."); return
+    await state.update_data(price=str(price))
+    await state.set_state(MovementForm.currency)
+    await message.answer("Valyutani tanlang: UZS yoki USD")
+
+@dp.message(MovementForm.currency)
+async def movement_currency(message: Message, state: FSMContext):
+    currency=(message.text or "").upper().strip()
+    if currency not in ("UZS","USD"): await message.answer("Faqat UZS yoki USD kiriting."); return
+    await state.update_data(currency=currency)
+    await state.set_state(MovementForm.partner)
+    await message.answer("Hamkor ID raqami yoki - (tanlanmasa):")
+
+@dp.message(MovementForm.partner)
+async def movement_partner(message: Message, state: FSMContext):
+    raw=(message.text or "").strip()
+    partner_id=None
+    if raw!="-":
+        try: partner_id=int(raw)
+        except: await message.answer("Hamkor ID raqamini yoki - yuboring."); return
+        db=SessionLocal()
+        try:
+            if not db.get(Partner,partner_id): await message.answer("Hamkor topilmadi."); return
+        finally: db.close()
+    await state.update_data(partner_id=partner_id)
+    await state.set_state(MovementForm.note)
+    await message.answer("Izoh yoki - :")
+
+@dp.message(MovementForm.note)
+async def movement_note(message: Message, state: FSMContext):
+    data=await state.get_data()
+    db=SessionLocal()
+    try:
+        obj=StockMovement(product_id=data["product_id"],warehouse_id=data["warehouse_id"],
+            partner_id=data["partner_id"],movement_type=data["kind"],quantity=Decimal(data["quantity"]),
+            unit_price=Decimal(data["price"]),currency=data["currency"],
+            note="" if (message.text or "").strip()=="-" else (message.text or "").strip())
+        db.add(obj)
+        audit(db,"stock_"+data["kind"].lower(),f'product={data["product_id"]}; qty={data["quantity"]}; warehouse={data["warehouse_id"]}')
+        db.commit()
+        await message.answer("✅ "+("Kirim" if data["kind"]=="IN" else "Chiqim")+" saqlandi.",reply_markup=MENU)
+    except Exception as e:
+        db.rollback(); await message.answer(f"Xatolik: {e}",reply_markup=MENU)
+    finally:
+        db.close(); await state.clear()
+
+# PAYMENTS
+@dp.message(F.text == "💳 To‘lovlar")
+async def payment_start(message: Message, state: FSMContext):
+    db=SessionLocal()
+    try:
+        partners=db.query(Partner).order_by(Partner.name).all()
+        if not partners: await message.answer("Avval hamkor qo‘shing."); return
+        await state.set_state(PaymentForm.partner)
+        await message.answer("Hamkor ID raqamini tanlang:\n"+"\n".join(f"{p.id}. {p.name}" for p in partners[:50]),reply_markup=CANCEL)
+    finally: db.close()
+
+@dp.message(PaymentForm.partner)
+async def payment_partner(message: Message,state:FSMContext):
+    try: pid=int(message.text)
+    except: await message.answer("Hamkor ID kiriting."); return
+    db=SessionLocal()
+    try:
+        if not db.get(Partner,pid): await message.answer("Hamkor topilmadi."); return
+    finally: db.close()
+    await state.update_data(partner_id=pid); await state.set_state(PaymentForm.direction)
+    await message.answer("Yo‘nalish: TO_PARTNER — hamkorga berdik; FROM_PARTNER — hamkordan oldik.")
+
+@dp.message(PaymentForm.direction)
+async def payment_direction(message:Message,state:FSMContext):
+    d=(message.text or "").upper().strip()
+    aliases={"1":"TO_PARTNER","BERDIK":"TO_PARTNER","TO_PARTNER":"TO_PARTNER","2":"FROM_PARTNER","OLDIK":"FROM_PARTNER","FROM_PARTNER":"FROM_PARTNER"}
+    if d not in aliases: await message.answer("TO_PARTNER yoki FROM_PARTNER deb yuboring."); return
+    await state.update_data(direction=aliases[d]); await state.set_state(PaymentForm.amount)
+    await message.answer("To‘lov summasini kiriting:")
+
+@dp.message(PaymentForm.amount)
+async def payment_amount(message:Message,state:FSMContext):
+    try: amount=parse_positive(message.text,"Summa")
+    except ValueError as e: await message.answer(str(e)); return
+    await state.update_data(amount=str(amount)); await state.set_state(PaymentForm.currency)
+    await message.answer("Valyuta: UZS yoki USD")
+
+@dp.message(PaymentForm.currency)
+async def payment_currency(message:Message,state:FSMContext):
+    c=(message.text or "").upper().strip()
+    if c not in ("UZS","USD"): await message.answer("UZS yoki USD kiriting."); return
+    await state.update_data(currency=c); await state.set_state(PaymentForm.note)
+    await message.answer("Izoh yoki - :")
+
+@dp.message(PaymentForm.note)
+async def payment_note(message:Message,state:FSMContext):
+    d=await state.get_data(); db=SessionLocal()
+    try:
+        db.add(Payment(partner_id=d["partner_id"],direction=d["direction"],amount=Decimal(d["amount"]),currency=d["currency"],note="" if (message.text or "").strip()=="-" else (message.text or "").strip()))
+        audit(db,"payment_created",f'partner={d["partner_id"]}; amount={d["amount"]} {d["currency"]}; {d["direction"]}')
+        db.commit(); await message.answer("✅ To‘lov saqlandi.",reply_markup=MENU)
+    except Exception as e: db.rollback(); await message.answer(f"Xatolik: {e}",reply_markup=MENU)
+    finally: db.close(); await state.clear()
+
+# TRANSFERS
+@dp.message(F.text == "🔄 Omborlararo o'tkazma")
+async def transfer_start(message:Message,state:FSMContext):
+    db=SessionLocal()
+    try:
+        products=db.query(Product).all(); warehouses=db.query(Warehouse).all()
+        if not products or len(warehouses)<2: await message.answer("O‘tkazma uchun kamida bitta mahsulot va ikkita ombor kerak."); return
+        await state.set_state(TransferForm.product)
+        await message.answer("Mahsulot ID:\n"+"\n".join(f"{p.id}. {p.name}" for p in products[:50]),reply_markup=CANCEL)
+    finally: db.close()
+
+@dp.message(TransferForm.product)
+async def transfer_product(message:Message,state:FSMContext):
+    try: pid=int(message.text)
+    except: await message.answer("Mahsulot ID kiriting."); return
+    db=SessionLocal()
+    try:
+        if not db.get(Product,pid): await message.answer("Mahsulot topilmadi."); return
+    finally: db.close()
+    await state.update_data(product_id=pid); await state.set_state(TransferForm.source)
+    await message.answer("Qaysi ombordan? Ombor ID raqamini kiriting:")
+
+@dp.message(TransferForm.source)
+async def transfer_source(message:Message,state:FSMContext):
+    try: wid=int(message.text)
+    except: await message.answer("Ombor ID kiriting."); return
+    db=SessionLocal()
+    try:
+        if not db.get(Warehouse,wid): await message.answer("Ombor topilmadi."); return
+    finally: db.close()
+    await state.update_data(source=wid); await state.set_state(TransferForm.destination)
+    await message.answer("Qaysi omborga? Boshqa ombor ID raqamini kiriting:")
+
+@dp.message(TransferForm.destination)
+async def transfer_destination(message:Message,state:FSMContext):
+    try: wid=int(message.text)
+    except: await message.answer("Ombor ID kiriting."); return
+    d=await state.get_data()
+    if wid==d["source"]: await message.answer("Manba va qabul qiluvchi ombor bir xil bo‘lmasin."); return
+    db=SessionLocal()
+    try:
+        if not db.get(Warehouse,wid): await message.answer("Ombor topilmadi."); return
+    finally: db.close()
+    await state.update_data(destination=wid); await state.set_state(TransferForm.quantity)
+    await message.answer("Ko‘chiriladigan miqdorni kiriting:")
+
+@dp.message(TransferForm.quantity)
+async def transfer_quantity(message:Message,state:FSMContext):
+    try: qty=parse_positive(message.text)
+    except ValueError as e: await message.answer(str(e)); return
+    d=await state.get_data(); db=SessionLocal()
+    try:
+        if stock_balance(db,d["product_id"],d["source"])<qty:
+            await message.answer("Manba omborda yetarli qoldiq yo‘q."); return
+        db.add(StockMovement(product_id=d["product_id"],warehouse_id=d["source"],movement_type="TRANSFER_OUT",quantity=qty))
+        db.add(StockMovement(product_id=d["product_id"],warehouse_id=d["destination"],movement_type="TRANSFER_IN",quantity=qty))
+        audit(db,"stock_transfer",f'product={d["product_id"]}; qty={qty}; {d["source"]}->{d["destination"]}')
+        db.commit(); await message.answer("✅ Omborlararo o‘tkazma bajarildi.",reply_markup=MENU)
+    except Exception as e: db.rollback(); await message.answer(f"Xatolik: {e}",reply_markup=MENU)
+    finally: db.close(); await state.clear()
+
+# STOCK AND REPORTS
+@dp.message(F.text == "📦 Ombor qoldig‘i")
+async def stock_report(message:Message):
+    db=SessionLocal()
+    try:
+        products=db.query(Product).all(); warehouses=db.query(Warehouse).all(); lines=[]
+        for w in warehouses:
+            for p in products:
+                q=stock_balance(db,p.id,w.id)
+                if q: lines.append(f"{w.name} — {p.name}: {q} {p.unit}")
+        await message.answer("📦 OMBOR QOLDIQLARI\n\n"+("\n".join(lines) if lines else "Qoldiq mavjud emas.")[:3900])
+    finally: db.close()
+
+@dp.message(F.text == "📊 Hisobot")
+async def report(message:Message):
+    db=SessionLocal()
+    try:
+        pcount=db.query(Product).count(); wcount=db.query(Warehouse).count(); hcount=db.query(Partner).count()
+        ins=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="IN").scalar() or 0
+        outs=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="OUT").scalar() or 0
+        balances={"USD":Decimal("0"),"UZS":Decimal("0")}
+        for m in db.query(StockMovement).filter_by(movement_type="IN").all():
+            balances[m.currency]+=m.quantity*m.unit_price
+        for pay in db.query(Payment).all():
+            if pay.direction=="TO_PARTNER": balances[pay.currency]-=pay.amount
+            else: balances[pay.currency]+=pay.amount
+        await message.answer(
+            "📊 UMUMIY HISOBOT\n\n"
+            f"Mahsulot turlari: {pcount}\nOmborlar: {wcount}\nHamkorlar: {hcount}\n"
+            f"Jami kirim: {ins}\nJami chiqim: {outs}\n\n"
+            f"Hisob-kitob (musbat — hamkorga qarz):\n"
+            f"USD: {balances['USD']:.2f}\nUZS: {balances['UZS']:.2f}"
+        )
+    finally: db.close()
 
 @dp.message(F.text == "🌐 Web panel")
-async def web_panel(message: Message):
-    await message.answer("Web panel: https://tel-torg-production.up.railway.app")
-
+async def web_panel(message:Message):
+    await message.answer("🌐 Web panel: https://tel-torg-production.up.railway.app")
 
 @dp.message()
-async def other_messages(message: Message):
-    await message.answer(
-        "Kerakli bo‘limni menyudan tanlang.",
-        reply_markup=menu
-    )
+async def fallback(message:Message):
+    await message.answer("Kerakli bo‘limni menyudan tanlang yoki /menu buyrug‘ini yuboring.",reply_markup=MENU)
 
 
 async def main():
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
-
-    bot = Bot(token=settings.telegram_bot_token)
-    await dp.start_polling(bot)
-
+    bot=Bot(token=settings.telegram_bot_token)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await bot.session.close()
 
 if __name__ == "__main__":
     asyncio.run(main())
