@@ -1,23 +1,56 @@
 <!doctype html>
-<html lang="uz">
+<html lang="uz" data-theme="light">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title or "Tel Torg" }}</title><link rel="stylesheet" href="/static/style.css">
+<meta name="theme-color" content="#f5f6fa"><title>{{ title or "Tel Torg" }}</title>
+<script>
+(function(){try{const t=localStorage.getItem("teltorg-theme");document.documentElement.dataset.theme=(t==="dark"||t==="light")?t:"light"}catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 {% if user %}
-<aside class="sidebar">
-  <div class="brand"><span class="brandmark">TT</span><div><b>Tel Torg</b><small>Management</small></div></div>
-  <nav>
-    <a href="/">▦ Bosh sahifa</a><a href="/warehouses">▣ Omborlar</a>
-    <a href="/products">▤ Mahsulotlar</a><a href="/partners">♙ Hamkorlar</a>
-    <a href="/movements">⇅ Kirim / chiqim</a><a href="/transfers">⇄ Ko‘chirish</a>
-    <a href="/stock">▥ Ombor qoldig‘i</a><a href="/payments">＄ To‘lovlar</a>
-  </nav>
-  <a class="logout" href="/logout">Chiqish ↗</a>
+<aside class="sidebar" id="sidebar">
+<a class="brand" href="/"><span class="brandmark">TT</span><span class="brandcopy"><b>Tel Torg</b><small>Management</small></span></a>
+<div class="nav-caption">ASOSIY MENYU</div>
+<nav>
+<a href="/"><span class="navicon">⌂</span><span>Bosh sahifa</span></a>
+<a href="/warehouses"><span class="navicon">▣</span><span>Omborlar</span></a>
+<a href="/products"><span class="navicon">▤</span><span>Mahsulotlar</span></a>
+<a href="/partners"><span class="navicon">♙</span><span>Hamkorlar</span></a>
+<a href="/movements"><span class="navicon">⇅</span><span>Kirim / chiqim</span></a>
+<a href="/transfers"><span class="navicon">⇄</span><span>Ko‘chirish</span></a>
+<a href="/stock"><span class="navicon">▥</span><span>Ombor qoldig‘i</span></a>
+<a href="/payments"><span class="navicon">＄</span><span>To‘lovlar</span></a>
+</nav>
+<div class="sidebar-bottom">
+<button class="theme-toggle sidebar-theme" type="button" data-theme-toggle><span class="theme-icon">◐</span><span class="theme-label">Qorong‘i rejim</span></button>
+<a class="logout" href="/logout"><span class="navicon">↗</span><span>Chiqish</span></a>
+</div>
 </aside>
+<div class="mobilebar">
+<a class="brand compact" href="/"><span class="brandmark">TT</span><span class="brandcopy"><b>Tel Torg</b><small>Management</small></span></a>
+<div class="mobile-actions"><button class="theme-toggle icon-only" type="button" data-theme-toggle aria-label="Mavzuni almashtirish">◐</button><button class="menu-toggle" type="button" aria-label="Menyuni ochish" aria-expanded="false" aria-controls="sidebar">☰</button></div>
+</div>
+<div class="sidebar-scrim" id="sidebarScrim"></div>
 {% endif %}
-<main class="{% if user %}main{% else %}authmain{% endif %}">
-{% block content %}{% endblock %}
-</main>
+<main class="{% if user %}main{% else %}authmain{% endif %}">{% block content %}{% endblock %}</main>
+<script>
+(function(){
+const root=document.documentElement;
+function setTheme(t){
+root.dataset.theme=t;try{localStorage.setItem("teltorg-theme",t)}catch(e){}
+document.querySelectorAll(".theme-label").forEach(x=>x.textContent=t==="dark"?"Yorug‘ rejim":"Qorong‘i rejim");
+document.querySelectorAll(".theme-icon").forEach(x=>x.textContent=t==="dark"?"☀":"◐");
+const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=t==="dark"?"#101114":"#f5f6fa";
+}
+setTheme(root.dataset.theme||"light");
+document.querySelectorAll("[data-theme-toggle]").forEach(b=>b.addEventListener("click",()=>setTheme(root.dataset.theme==="dark"?"light":"dark")));
+const side=document.getElementById("sidebar"),scrim=document.getElementById("sidebarScrim"),menu=document.querySelector(".menu-toggle");
+function close(){side?.classList.remove("is-open");scrim?.classList.remove("is-visible");menu?.setAttribute("aria-expanded","false")}
+menu?.addEventListener("click",()=>{const open=!side.classList.contains("is-open");side.classList.toggle("is-open",open);scrim?.classList.toggle("is-visible",open);menu.setAttribute("aria-expanded",String(open))});
+scrim?.addEventListener("click",close);side?.querySelectorAll("nav a").forEach(a=>a.addEventListener("click",close));
+})();
+</script>
 </body></html>
+
