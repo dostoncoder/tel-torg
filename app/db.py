@@ -46,3 +46,16 @@ def migrate_telegram_id_column():
             f"telegram_id ustuni BIGINT ga o'tmadi; hozirgi turi: {actual_type}"
         )
     print("DB migration OK: bot_users.telegram_id = BIGINT", flush=True)
+
+
+def migrate_partner_notification_column():
+    if engine.dialect.name != "postgresql":
+        return
+    inspector = inspect(engine)
+    if not inspector.has_table("partners"):
+        return
+    columns = {c["name"] for c in inspector.get_columns("partners")}
+    if "notification_chat_id" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE partners ADD COLUMN notification_chat_id VARCHAR(80) NOT NULL DEFAULT ''"))
+    print("DB migration OK: partners.notification_chat_id", flush=True)
