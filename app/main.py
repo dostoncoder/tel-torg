@@ -23,7 +23,7 @@ def page(request, name, **context):
 def dec(value):
     try:
         d = Decimal(str(value))
-        if d <= 0: raise ValueError()
+        if not d.is_finite() or d <= 0: raise ValueError()
         return d
     except (InvalidOperation, ValueError):
         raise ValueError("Miqdor va summa noldan katta bo‘lishi kerak")
@@ -126,7 +126,7 @@ def add_movement(request: Request, product_id: int = Form(...), warehouse_id: in
         price = Decimal(unit_price or "0")
         if price < 0: raise ValueError()
         if movement_type not in ("IN", "OUT"): raise ValueError()
-        if currency not in ("UZS", "USD"): raise ValueError()
+        if currency not in ("UZS", "USD", "RUB"): raise ValueError()
         if movement_type == "OUT" and stock_balance(db, product_id, warehouse_id) < qty:
             return RedirectResponse("/movements?error=stock", status_code=303)
         p_id = int(partner_id) if partner_id else None
@@ -164,7 +164,7 @@ def add_payment(request: Request, partner_id: int = Form(...), direction: str = 
     if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
     try:
         amt = dec(amount)
-        if direction not in ("TO_PARTNER", "FROM_PARTNER") or currency not in ("UZS","USD"): raise ValueError()
+        if direction not in ("TO_PARTNER", "FROM_PARTNER") or currency not in ("UZS", "USD", "RUB"): raise ValueError()
         db.add(Payment(partner_id=partner_id, direction=direction, amount=amt, currency=currency, note=note.strip()))
         db.add(AuditLog(action="payment_created", details=f"partner={partner_id}, amount={amt} {currency}, direction={direction}"))
         db.commit()
@@ -178,9 +178,13 @@ def partner_balance(request: Request, partner_id: int, db: Session = Depends(get
     partner = db.get(Partner, partner_id)
     if not partner: return RedirectResponse("/partners", status_code=303)
     # Positive balance means we owe partner; negative means partner owes us.
-    balances = {"USD": Decimal("0"), "UZS": Decimal("0")}
-    for m in db.query(StockMovement).filter_by(partner_id=partner_id, movement_type="IN").all():
-        balances[m.currency] += m.quantity * m.unit_price
+    balances = {"USD": Decimal("0"), "UZS": Decimal("0"), "RUB": Decimal("0")}
+    # IN: goods received from partner (we owe them); OUT: goods delivered to partner (they owe us).
+    for m in db.query(StockMovement).filter(StockMovement.partner_id == partner_id,
+            StockMovement.movement_type.in_(("IN", "OUT"))).all():
+        if m.currency in balances:
+            value = m.quantity * m.unit_price
+            balances[m.currency] += value if m.movement_type == "IN" else -value
     for pay in db.query(Payment).filter_by(partner_id=partner_id).all():
         if pay.direction == "TO_PARTNER": balances[pay.currency] -= pay.amount
         else: balances[pay.currency] += pay.amount
