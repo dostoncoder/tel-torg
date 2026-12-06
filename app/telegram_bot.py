@@ -11,8 +11,8 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from sqlalchemy import func, or_
 
 from .config import settings
-from .db import SessionLocal
-from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog
+from .db import SessionLocal, Base, engine
+from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog, BotUser
 
 
 class ProductForm(StatesGroup):
@@ -68,6 +68,7 @@ MENU = kb([
     ["📥 Kirim", "📤 Chiqim"],
     ["🔄 Omborlararo o'tkazma", "📊 Hisobot"],
     ["📦 Ombor qoldig‘i", "🌐 Web panel"],
+    ["👥 Botdagi foydalanuvchilar"],
 ])
 PRODUCT_MENU = kb([
     ["➕ Mahsulot qo‘shish", "📋 Mahsulotlar ro‘yxati"],
@@ -158,19 +159,12 @@ class AccessControlMiddleware(BaseMiddleware):
             )
             return
 
-        # Ro‘yxatdan o‘tmagan foydalanuvchi ham o‘z Telegram ID sini olishi mumkin.
+        # Har qanday foydalanuvchiga /start va ID olishga ruxsat.
         text = (getattr(event, "text", "") or "").strip()
-        if text in ("/myid", "/id"):
+        if text in ("/start", "/myid", "/id"):
             return await handler(event, data)
 
-        # Boshqa amallar faqat ro‘yxatdan o‘tgan foydalanuvchilarga ochiq.
-        if text == "/start":
-            await event.answer(
-                "TelTorg tizimiga kirish uchun admin sizning Telegram ID raqamingizni "
-                "hamkor profilingizga biriktirishi kerak."
-            )
-        else:
-            await event.answer("Kirishga ruxsat yo‘q. Admin bilan bog‘laning.")
+        await event.answer("Kirishga ruxsat yo‘q. Admin bilan bog‘laning.")
         return
 
 
@@ -212,6 +206,29 @@ async def ask_choice(message, title, rows):
 @dp.message(CommandStart())
 async def start(message: Message, state: FSMContext):
     await state.clear()
+    user = message.from_user
+    db = SessionLocal()
+    try:
+        record = db.get(BotUser, user.id)
+        if record is None:
+            record = BotUser(
+                telegram_id=user.id,
+                username=user.username or "",
+                first_name=user.first_name or "",
+                last_name=user.last_name or "",
+            )
+            db.add(record)
+        else:
+            record.username = user.username or ""
+            record.first_name = user.first_name or ""
+            record.last_name = user.last_name or ""
+            record.last_seen_at = datetime.utcnow()
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
     await show_home(message)
 
 @dp.message(Command("myid", "id"))
@@ -779,6 +796,39 @@ async def report(message:Message):
 async def web_panel(message:Message):
     await message.answer("🌐 Web panel: https://tel-torg-production.up.railway.app")
 
+@dp.message(F.text == "👥 Botdagi foydalanuvchilar")
+async def bot_users_list(message: Message):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu bo‘lim faqat admin uchun.")
+        return
+    db = SessionLocal()
+    try:
+        total = db.query(BotUser).count()
+        rows = db.query(BotUser).order_by(BotUser.last_seen_at.desc()).limit(50).all()
+        if not rows:
+            await message.answer("Hozircha botda /start bosgan foydalanuvchilar yo‘q.")
+            return
+        lines = [f"👥 BOTDAGI FOYDALANUVCHILAR | Jami: {total}", ""]
+        for u in rows:
+            username = f"@{u.username}" if u.username else "username yo‘q"
+            name = " ".join(x for x in [u.first_name, u.last_name] if x) or "Ism yo‘q"
+            partner = db.query(Partner).filter(
+                Partner.telegram_chat_id == str(u.telegram_id)
+            ).first()
+            status = f"✅ Hamkor: {partner.name}" if partner else "⏳ Hamkorga biriktirilmagan"
+            lines.append(
+                f"👤 {name} ({username})\\n"
+                f"🆔 ID: <code>{u.telegram_id}</code>\\n"
+                f"{status}\\n"
+                f"🕒 Oxirgi faollik: {u.last_seen_at.strftime('%d.%m.%Y %H:%M')}\\n"
+            )
+        # Telegram xabar limiti 4096 belgi; ro‘yxatni bo‘lib yuboramiz.
+        output = "\\n".join(lines)
+        for start in range(0, len(output), 3800):
+            await message.answer(output[start:start + 3800], parse_mode="HTML")
+    finally:
+        db.close()
+
 @dp.message()
 async def fallback(message:Message):
     await message.answer("Kerakli bo‘limni menyudan tanlang yoki /menu buyrug‘ini yuboring.",reply_markup=MENU)
@@ -788,8 +838,7 @@ async def main():
     global bot
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
-    bot = Bot(token=settings.telegram_bot_token)
-    try:
+    Base.metadata.create_all(bind=engine)\n    bot = Bot(token=settings.telegram_bot_token)\n    try:
         await dp.start_polling(bot)
     finally:
         await bot.session.close()
