@@ -613,8 +613,18 @@ async def movement_note(message: Message, state: FSMContext):
                     f"🕒 <b>Vaqt:</b> {created_at.strftime('%H:%M')}"
                 )
 
+        saved_product = db.get(Product, data["product_id"])
+        saved_warehouse = db.get(Warehouse, data["warehouse_id"])
+        saved_partner = db.get(Partner, data["partner_id"]) if data.get("partner_id") else None
         await message.answer(
-            "✅ " + ("Kirim" if data["kind"] == "IN" else "Chiqim") + " saqlandi.",
+            "✅ <b>" + ("KIRIM" if data["kind"] == "IN" else "CHIQIM") + " SAQLANDI</b>\\n"
+            "━━━━━━━━━━━━━━━━━━\\n"
+            f"📱 Mahsulot: {saved_product.name if saved_product else '-'}\\n"
+            f"📊 Miqdor: {obj.quantity} {saved_product.unit if saved_product else ''}\\n"
+            f"💰 Narx: {obj.unit_price:,.2f} {obj.currency}\\n"
+            f"🤝 Hamkor: {saved_partner.name if saved_partner else '-'}\\n"
+            f"🏬 Ombor: {saved_warehouse.name if saved_warehouse else '-'}",
+            parse_mode="HTML",
             reply_markup=MENU
         )
 
