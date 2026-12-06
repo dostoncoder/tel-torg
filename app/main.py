@@ -8,10 +8,11 @@ from starlette.middleware.sessions import SessionMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from .config import settings
-from .db import Base, engine, get_db
+from .db import Base, engine, get_db, migrate_telegram_id_column
 from .models import Warehouse, Partner, PartnerAccount, Product, StockMovement, Payment, AuditLog
 from .security import is_authenticated
 
+migrate_telegram_id_column()
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title=settings.app_name)
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=False, same_site="lax")
