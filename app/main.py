@@ -13,9 +13,14 @@ from .security import is_authenticated
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title=settings.app_name)
-app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=False, same_site="lax")
+app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=settings.environment.lower() == "production", same_site="lax")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "tel-torg-web"}
 
 def page(request, name, **context):
     return templates.TemplateResponse(request=request, name=name, context={"user": is_authenticated(request), **context})
