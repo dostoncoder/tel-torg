@@ -603,13 +603,15 @@ async def movement_note(message: Message, state: FSMContext):
                 partner_chat_id = partner.telegram_chat_id.strip()
                 created_at = obj.created_at or datetime.utcnow()
                 notification_text = (
-                    "📦 Yangi mahsulot kirim qilindi!\n\n"
-                    f"Hamkor: {partner.name}\n"
-                    f"Mahsulot: {product.name if product else '-'}\n"
-                    f"Miqdori: {obj.quantity} {product.unit if product else ''}\n"
-                    f"Birlik narxi: {obj.unit_price} {obj.currency}\n"
-                    f"Ombor: {warehouse.name if warehouse else '-'}\n"
-                    f"Sana: {created_at.strftime('%d.%m.%Y %H:%M')}"
+                    "<b>📦 YANGI MAHSULOT KIRIM QILINDI</b>\\n"
+                    "━━━━━━━━━━━━━━━━━━\\n"
+                    f"🤝 <b>Hamkor:</b> {partner.name}\\n"
+                    f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\\n"
+                    f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\\n"
+                    f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\\n"
+                    f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\\n"
+                    f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}\\n"
+                    f"🕒 <b>Vaqt:</b> {created_at.strftime('%H:%M')}"
                 )
 
         await message.answer(
@@ -621,7 +623,7 @@ async def movement_note(message: Message, state: FSMContext):
             try:
                 if bot is None:
                     raise RuntimeError("Bot ishga tushmagan")
-                await bot.send_message(chat_id=partner_chat_id, text=notification_text)
+                await bot.send_message(chat_id=partner_chat_id, text=notification_text, parse_mode="HTML")
                 await message.answer("📨 Hamkorga Telegram xabari yuborildi.")
             except Exception as notify_error:
                 await message.answer(
