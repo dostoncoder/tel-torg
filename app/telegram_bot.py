@@ -1013,6 +1013,7 @@ async def main():
     global bot
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
+    migrate_telegram_id_column()
     Base.metadata.create_all(bind=engine)
     bot = Bot(token=settings.telegram_bot_token)
     try:
