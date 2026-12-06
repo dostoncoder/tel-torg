@@ -144,7 +144,7 @@ class AccessControlMiddleware(BaseMiddleware):
             allowed = {
                 "📥 Mening kirimlarim", "💳 Mening to‘lovlarim",
                 "📊 Mening qarzdorligim", "📦 Mening mahsulotlarim",
-                "⬅️ Bosh menyu", "/menu", "/start"
+                "⬅️ Bosh menyu", "/menu", "/start", "/myid", "/id"
             }
             if text in allowed:
                 return await handler(event, data)
@@ -209,6 +209,20 @@ async def ask_choice(message, title, rows):
 async def start(message: Message, state: FSMContext):
     await state.clear()
     await show_home(message)
+
+@dp.message(Command("myid", "id"))
+async def show_telegram_id(message: Message, state: FSMContext):
+    await state.clear()
+    user = message.from_user
+    username = f"@{user.username}" if user.username else "username mavjud emas"
+    await message.answer(
+        "🆔 Telegram ID ma’lumotingiz:\\n\\n"
+        f"ID: <code>{user.id}</code>\\n"
+        f"Username: {username}\\n\\n"
+        "Ushbu ID raqamini TelTorg adminiga yuboring. "
+        "Admin uni hamkor profilingizga biriktiradi.",
+        parse_mode="HTML"
+    )
 
 @dp.message(Command("menu"))
 @dp.message(F.text == "⬅️ Bosh menyu")
