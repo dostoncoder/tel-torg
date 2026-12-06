@@ -169,7 +169,8 @@ def add_warehouse(request: Request, name: str = Form(...), location: str = Form(
 @app.get("/partners", response_class=HTMLResponse)
 def partners_page(request: Request, db: Session = Depends(get_db)):
     if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
-    return page(request, "partners.html", items=db.query(Partner).order_by(Partner.id.desc()).all())
+    accounts = {x.partner_id: x for x in db.query(PartnerAccount).all()}
+    return page(request, "partners.html", items=db.query(Partner).order_by(Partner.id.desc()).all(), accounts=accounts)
 
 @app.post("/partners")
 def add_partner(request: Request, name: str = Form(...), phone: str = Form(""),
@@ -192,6 +193,23 @@ def add_partner(request: Request, name: str = Form(...), phone: str = Form(""),
     except Exception:
         db.rollback()
         return RedirectResponse("/partners?error=save", status_code=303)
+    return RedirectResponse("/partners", status_code=303)
+
+@app.post("/partners/{partner_id}/account")
+def create_partner_account(request: Request, partner_id: int, account_username: str = Form(...),
+                           account_password: str = Form(...), db: Session = Depends(get_db)):
+    if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
+    username = account_username.strip()
+    if len(username) < 3 or len(account_password) < 10:
+        return RedirectResponse("/partners?error=account", status_code=303)
+    if not db.get(Partner, partner_id) or db.query(PartnerAccount).filter(
+        (PartnerAccount.username == username) | (PartnerAccount.partner_id == partner_id)
+    ).first():
+        return RedirectResponse("/partners?error=username", status_code=303)
+    db.add(PartnerAccount(partner_id=partner_id, username=username,
+                          password_hash=hash_partner_password(account_password)))
+    db.add(AuditLog(action="partner_account_created", details=f"partner={partner_id}"))
+    db.commit()
     return RedirectResponse("/partners", status_code=303)
 
 @app.get("/products", response_class=HTMLResponse)
