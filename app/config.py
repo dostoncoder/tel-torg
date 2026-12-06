@@ -22,7 +22,7 @@ class Settings(BaseSettings):
                 raise ValueError("Production uchun SECRET_KEY kamida 32 belgili maxfiy qiymat bo‘lishi kerak.")
             if self.admin_password == "ChangeMe123!" or len(self.admin_password) < 12:
                 raise ValueError("Production uchun ADMIN_PASSWORD kamida 12 belgili va demo paroldan farqli bo‘lishi kerak.")
-            if not self.database_url.startswith(("postgresql://", "postgresql+psycopg://")):
+            if not self.database_url.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
                 raise ValueError("Production muhitida PostgreSQL DATABASE_URL talab qilinadi.")
         return self
 
