@@ -60,14 +60,14 @@ def send_partner_telegram(partner, movement):
     if not settings.telegram_bot_token or not partner.telegram_chat_id.strip():
         return False
     message = (
-        "<b>📦 YANGI MAHSULOT KIRIM QILINDI</b>\\n"
-        "━━━━━━━━━━━━━━━━━━\\n"
-        f"🤝 <b>Hamkor:</b> {partner.name}\\n"
-        f"📱 <b>Mahsulot:</b> {movement.product.name}\\n"
-        f"📊 <b>Miqdori:</b> {movement.quantity} {movement.product.unit}\\n"
-        f"💰 <b>Birlik narxi:</b> {movement.unit_price:,.2f} {movement.currency}\\n"
-        f"🏬 <b>Ombor:</b> {movement.warehouse.name}\\n"
-        f"📅 <b>Sana:</b> {movement.created_at.strftime('%d.%m.%Y')}\\n"
+        "<b>📦 YANGI MAHSULOT KIRIM QILINDI</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🤝 <b>Hamkor:</b> {partner.name}\n"
+        f"📱 <b>Mahsulot:</b> {movement.product.name}\n"
+        f"📊 <b>Miqdori:</b> {movement.quantity} {movement.product.unit}\n"
+        f"💰 <b>Birlik narxi:</b> {movement.unit_price:,.2f} {movement.currency}\n"
+        f"🏬 <b>Ombor:</b> {movement.warehouse.name}\n"
+        f"📅 <b>Sana:</b> {movement.created_at.strftime('%d.%m.%Y')}\n"
         f"🕒 <b>Vaqt:</b> {movement.created_at.strftime('%H:%M')}"
     )
     payload = json.dumps({
