@@ -1,5 +1,5 @@
 from decimal import Decimal, InvalidOperation
-import hashlib, hmac, json, secrets, urllib.request, urllib.error
+import hashlib, hmac, json, secrets, os, urllib.request, urllib.error
 from fastapi import FastAPI, Request, Depends, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -56,35 +56,43 @@ def partner_balances(db, partner_id):
             balances[payment.currency] += -payment.amount if payment.direction == "TO_PARTNER" else payment.amount
     return balances
 
-def send_partner_telegram(partner, movement):
-    if not settings.telegram_bot_token or not partner.telegram_chat_id.strip():
+def telegram_send(chat_id, message):
+    if not settings.telegram_bot_token or not str(chat_id).strip():
         return False
-    message = (
-        "<b>📦 YANGI MAHSULOT KIRIM QILINDI</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        f"🤝 <b>Hamkor:</b> {partner.name}\n"
-        f"📱 <b>Mahsulot:</b> {movement.product.name}\n"
-        f"📊 <b>Miqdori:</b> {movement.quantity} {movement.product.unit}\n"
-        f"💰 <b>Birlik narxi:</b> {movement.unit_price:,.2f} {movement.currency}\n"
-        f"🏬 <b>Ombor:</b> {movement.warehouse.name}\n"
-        f"📅 <b>Sana:</b> {movement.created_at.strftime('%d.%m.%Y')}\n"
-        f"🕒 <b>Vaqt:</b> {movement.created_at.strftime('%H:%M')}"
-    )
-    payload = json.dumps({
-        "chat_id": partner.telegram_chat_id.strip(),
-        "text": message,
-        "parse_mode": "HTML"
-    }).encode("utf-8")
+    payload = json.dumps({"chat_id": str(chat_id).strip(), "text": message, "parse_mode": "HTML"}).encode("utf-8")
     request = urllib.request.Request(
         f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
         data=payload, headers={"Content-Type": "application/json"}, method="POST"
     )
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
-            result = json.loads(response.read().decode("utf-8"))
-            return bool(result.get("ok"))
+            return bool(json.loads(response.read().decode("utf-8")).get("ok"))
     except (urllib.error.URLError, TimeoutError, ValueError):
         return False
+
+
+def send_partner_telegram(partner, movement):
+    if not partner.telegram_chat_id.strip():
+        return False
+    direction = "KIRIM" if movement.movement_type == "IN" else "CHIQIM"
+    message = (
+        f"<b>📦 MAHSULOT {direction} QILINDI</b>\\n"
+        "━━━━━━━━━━━━━━━━━━\\n"
+        f"🤝 <b>Hamkor:</b> {partner.name}\\n"
+        f"📱 <b>Mahsulot:</b> {movement.product.name}\\n"
+        f"📊 <b>Miqdori:</b> {movement.quantity} {movement.product.unit}\\n"
+        f"💰 <b>Birlik narxi:</b> {movement.unit_price:,.2f} {movement.currency}\\n"
+        f"🏬 <b>Ombor:</b> {movement.warehouse.name}\\n"
+        f"📅 <b>Sana:</b> {movement.created_at.strftime('%d.%m.%Y')}\\n"
+        f"🕒 <b>Vaqt:</b> {movement.created_at.strftime('%H:%M')}"
+    )
+    return telegram_send(partner.telegram_chat_id, message)
+
+
+def notify_admins_telegram(message):
+    admin_ids = [x.strip() for x in os.getenv("ADMIN_TELEGRAM_IDS", "").split(",") if x.strip()]
+    results = [telegram_send(chat_id, message) for chat_id in admin_ids]
+    return all(results) if results else False
 
 def stock_balance(db, product_id, warehouse_id):
     rows = db.query(StockMovement.movement_type, func.sum(StockMovement.quantity)).filter(
@@ -262,10 +270,19 @@ def add_movement(request: Request, product_id: int = Form(...), warehouse_id: in
         db.add(movement)
         db.add(AuditLog(action="stock_"+movement_type.lower(), details=f"product={product_id}, qty={qty}, warehouse={warehouse_id}"))
         db.commit()
-        if movement_type == "IN" and p_id:
+        if p_id:
             partner = db.get(Partner, p_id)
             if partner:
                 send_partner_telegram(partner, movement)
+        direction_label = "KIRIM" if movement_type == "IN" else "CHIQIM"
+        notify_admins_telegram(
+            f"<b>📦 MAHSULOT {direction_label} QILINDI</b>\\n"
+            f"Mahsulot: {movement.product.name}\\n"
+            f"Miqdor: {movement.quantity} {movement.product.unit}\\n"
+            f"Hamkor: {db.get(Partner, p_id).name if p_id and db.get(Partner, p_id) else '-'}\\n"
+            f"Ombor: {movement.warehouse.name}\\n"
+            f"Vaqt: {movement.created_at.strftime('%d.%m.%Y %H:%M')}"
+        )
     except Exception:
         db.rollback()
         return RedirectResponse("/movements?error=invalid", status_code=303)
