@@ -14,6 +14,7 @@ from sqlalchemy import func, or_
 from .config import settings
 from .db import SessionLocal, Base, engine
 from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog, BotUser
+from .sms import send_sms
 
 
 class ProductForm(StatesGroup):
@@ -593,26 +594,23 @@ async def movement_note(message: Message, state: FSMContext):
         )
         db.commit()
 
-        if data.get("partner_id") is not None:
-            partner = db.get(Partner, data["partner_id"])
-            product = db.get(Product, data["product_id"])
-            warehouse = db.get(Warehouse, data["warehouse_id"])
-            if partner and partner.telegram_chat_id.strip():
-                partner_chat_id = partner.telegram_chat_id.strip()
-                created_at = obj.created_at or datetime.utcnow()
-                direction = "KIRIM" if data["kind"] == "IN" else "CHIQIM"
-                notification_text = (
-                    f"<b>📦 MAHSULOT {direction} QILINDI</b>\n"
-                    "━━━━━━━━━━━━━━━━━━\n"
-                    f"🤝 <b>Hamkor:</b> {partner.name}\n"
-                    f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\n"
-                    f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\n"
-                    f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\n"
-                    f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\n"
-                    f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}\n"
-                    f"🕒 <b>Vaqt:</b> {created_at.strftime('%H:%M')}"
-                )
-
+        partner = db.get(Partner, data["partner_id"]) if data.get("partner_id") is not None else None
+        product = db.get(Product, data["product_id"])
+        warehouse = db.get(Warehouse, data["warehouse_id"])
+        if partner:
+            partner_chat_id = partner.telegram_chat_id.strip() or None
+            created_at = obj.created_at or datetime.utcnow()
+            direction = "KIRIM" if data["kind"] == "IN" else "CHIQIM"
+            notification_text = (
+                f"<b>📦 MAHSULOT {direction} QILINDI</b>\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                f"🤝 <b>Hamkor:</b> {partner.name}\n"
+                f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\n"
+                f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\n"
+                f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\n"
+                f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\n"
+                f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}  {created_at.strftime('%H:%M')}"
+            )
         saved_product = db.get(Product, data["product_id"])
         saved_warehouse = db.get(Warehouse, data["warehouse_id"])
         saved_partner = db.get(Partner, data["partner_id"]) if data.get("partner_id") else None
@@ -628,23 +626,27 @@ async def movement_note(message: Message, state: FSMContext):
             reply_markup=MENU
         )
 
-        if notification_text and partner_chat_id:
-            try:
-                if bot is None:
-                    raise RuntimeError("Bot ishga tushmagan")
-                await bot.send_message(chat_id=partner_chat_id, text=notification_text, parse_mode="HTML")
-                await message.answer("📨 Hamkorga Telegram xabari yuborildi.")
-            except Exception as notify_error:
-                await message.answer(
-                    "⚠️ Kirim saqlandi, lekin hamkorga xabar yuborilmadi. "
-                    "Hamkor botga /start bosganini va Telegram ID to‘g‘riligini tekshiring. "
-                    f"Sabab: {notify_error}"
-                )
-        elif data["kind"] == "IN" and data.get("partner_id") is not None:
-            await message.answer(
-                "⚠️ Kirim saqlandi, ammo hamkor profilida Telegram ID yo‘q. "
-                "Hamkor ma’lumotlarini tahrirlab Telegram ID kiriting."
+        if partner:
+            sms_message = (
+                f"TelTorg: Sizdan {product.name if product else 'mahsulot'} "
+                f"{'kirim' if data['kind'] == 'IN' else 'chiqim'} qilindi. "
+                f"Miqdor: {obj.quantity} {product.unit if product else ''}. "
+                f"Ombor: {warehouse.name if warehouse else '-'}. "
+                f"Sana: {(obj.created_at or datetime.utcnow()).strftime('%d.%m.%Y %H:%M')}."
             )
+            if partner.phone:
+                try:
+                    await send_sms(partner.phone, sms_message)
+                    await message.answer("📩 Hamkorga oddiy SMS yuborildi.")
+                except Exception as sms_error:
+                    await message.answer(f"⚠️ Kirim/chiqim saqlandi, ammo SMS yuborilmadi: {sms_error}")
+            else:
+                await message.answer("⚠️ Hamkor telefon raqami kiritilmagan — SMS yuborilmadi.")
+            if notification_text and partner_chat_id and bot is not None:
+                try:
+                    await bot.send_message(chat_id=partner_chat_id, text=notification_text, parse_mode="HTML")
+                except Exception:
+                    pass
     except Exception as e:
         db.rollback()
         await message.answer(f"Xatolik: {e}", reply_markup=MENU)
