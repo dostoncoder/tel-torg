@@ -1,5 +1,10 @@
+from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
-from fastapi import FastAPI, Request, Depends, Form
+import hmac
+
+from aiogram import Bot
+from aiogram.types import Update
+from fastapi import FastAPI, Request, Depends, Form, Header, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -10,9 +15,29 @@ from .config import settings
 from .db import Base, engine, get_db
 from .models import Warehouse, Partner, Product, StockMovement, Payment, AuditLog
 from .security import is_authenticated
+from . import telegram_bot as telegram
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if settings.telegram_bot_token:
+        telegram.bot = Bot(token=settings.telegram_bot_token)
+        if settings.web_app_url and settings.webhook_secret:
+            await telegram.bot.set_webhook(
+                url=settings.web_app_url.rstrip("/") + "/telegram/webhook",
+                secret_token=settings.webhook_secret,
+                allowed_updates=telegram.dp.resolve_used_update_types(),
+            )
+    try:
+        yield
+    finally:
+        if telegram.bot is not None:
+            await telegram.bot.session.close()
+            telegram.bot = None
+
 
 Base.metadata.create_all(bind=engine)
-app = FastAPI(title=settings.app_name)
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=settings.environment.lower() == "production", same_site="lax")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
@@ -21,6 +46,20 @@ templates = Jinja2Templates(directory="app/templates")
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "tel-torg-web"}
+
+
+@app.post("/telegram/webhook")
+async def telegram_webhook(
+    request: Request,
+    secret_token: str | None = Header(default=None, alias="X-Telegram-Bot-Api-Secret-Token"),
+):
+    if telegram.bot is None or not settings.webhook_secret:
+        raise HTTPException(status_code=503, detail="Telegram webhook is not configured")
+    if not secret_token or not hmac.compare_digest(secret_token, settings.webhook_secret):
+        raise HTTPException(status_code=403, detail="Invalid webhook secret")
+    update = Update.model_validate(await request.json(), context={"bot": telegram.bot})
+    await telegram.dp.feed_update(telegram.bot, update)
+    return {"ok": True}
 
 def page(request, name, **context):
     return templates.TemplateResponse(request=request, name=name, context={"user": is_authenticated(request), **context})
