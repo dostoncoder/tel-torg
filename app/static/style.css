@@ -63,3 +63,61 @@ nav a[aria-current=page]{background:var(--soft);color:var(--primary)}
  .panelhead{align-items:flex-start}
  .panel{margin-bottom:14px}
 }
+
+
+/* Premium business dashboard refresh */
+.dashboard-head{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:4px 0 26px}
+.dashboard-head h1{font-size:clamp(28px,3.2vw,38px);letter-spacing:-1.1px;margin:5px 0 8px}
+.dashboard-head .muted{margin:0;font-size:14px}
+.system-status{display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid color-mix(in srgb,var(--good) 22%,var(--line));background:color-mix(in srgb,var(--good) 8%,var(--surface));color:var(--good);border-radius:999px;font-size:12px;font-weight:750}
+.system-status i{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 13%,transparent)}
+.dashboard-stats{gap:16px;margin:0 0 22px}
+.dashboard-stats .stat{padding:20px 21px;min-height:145px;border-radius:18px}
+.stat-top{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:13px;font-weight:650}
+.stat-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--soft);color:var(--primary);font-size:20px}
+.dashboard-stats .stat b{font-size:31px;letter-spacing:-1px;margin:13px 0 4px}
+.dashboard-stats .stat small{font-size:11px}
+.dashboard-actions,.dashboard-table{padding:23px;border-radius:19px}
+.dashboard-actions .panelhead,.dashboard-table .panelhead{margin-bottom:19px}
+.dashboard-actions .panelhead h2,.dashboard-table .panelhead h2{font-size:18px;margin:0}
+.dashboard-actions .panelhead p,.dashboard-table .panelhead p{margin:5px 0 0;font-size:12px}
+.dashboard-actions .quick{grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.dashboard-actions .quick a{position:relative;min-height:154px;padding:17px;background:var(--surface);border-radius:15px;gap:9px}
+.dashboard-actions .quick a>strong{width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:var(--soft);font-size:22px}
+.dashboard-actions .quick a>b{font-size:14px}
+.dashboard-actions .quick a>small{max-width:90%;font-size:11px;line-height:1.45}
+.quick-arrow{position:absolute;right:15px;top:19px;color:var(--muted);font-size:15px}
+.text-link{font-size:12px;font-weight:750;color:var(--primary);white-space:nowrap}
+.movement-tag{display:inline-flex;padding:5px 9px;border-radius:7px;font-size:11px;font-weight:750}
+.movement-tag.in{background:color-mix(in srgb,var(--good) 12%,var(--surface));color:var(--good)}
+.movement-tag.out{background:color-mix(in srgb,var(--danger) 10%,var(--surface));color:var(--danger)}
+.dashboard-table table{font-size:12px}
+.dashboard-table th{font-size:10px}
+.dashboard-table td{padding:14px}
+.sidebar .brand{padding:5px 9px 16px;border-bottom:1px solid var(--line)}
+.sidebar .brandmark{width:43px;height:43px;border-radius:13px}
+.sidebar nav a{min-height:45px;border-radius:11px;font-size:13px}
+.sidebar nav a[aria-current=page]{background:var(--soft);color:var(--primary)}
+@media(max-width:1150px){.dashboard-actions .quick{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){
+ .dashboard-head{align-items:flex-start;margin-top:2px}
+ .dashboard-head h1{font-size:27px}
+ .dashboard-stats .stat{min-height:128px}
+ .dashboard-actions,.dashboard-table{padding:16px}
+}
+@media(max-width:560px){
+ .dashboard-head{gap:8px}
+ .dashboard-head h1{font-size:25px}
+ .dashboard-head .muted{font-size:12px}
+ .system-status{font-size:10px;padding:7px 9px;white-space:nowrap}
+ .dashboard-stats{gap:10px}
+ .dashboard-stats .stat{padding:13px;min-height:119px}
+ .dashboard-stats .stat b{font-size:25px;margin:9px 0 3px}
+ .stat-icon{width:31px;height:31px;font-size:17px}
+ .dashboard-actions .quick{gap:9px}
+ .dashboard-actions .quick a{min-height:137px;padding:13px}
+ .dashboard-actions .quick a>b{font-size:12px}
+ .dashboard-actions .quick a>small{font-size:10px}
+ .dashboard-table .panelhead{align-items:center}
+ .dashboard-table th,.dashboard-table td{padding:11px 10px}
+}
