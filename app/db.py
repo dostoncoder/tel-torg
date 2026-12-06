@@ -25,6 +25,6 @@ def migrate_telegram_id_column():
     if not inspector.has_table("bot_users"):
         return
     column = next((c for c in inspector.get_columns("bot_users") if c["name"] == "telegram_id"), None)
-    if column is not None and getattr(column["type"], "python_type", None) is int and getattr(column["type"], "precision", None) is None:
+    if column is not None and str(column["type"]).upper() != "BIGINT":
         with engine.begin() as connection:
             connection.execute(text("ALTER TABLE bot_users ALTER COLUMN telegram_id TYPE BIGINT USING telegram_id::BIGINT"))
