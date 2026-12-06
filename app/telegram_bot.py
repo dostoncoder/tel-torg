@@ -1,6 +1,7 @@
 
 import asyncio
 import os
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from aiogram import Bot, Dispatcher, F, BaseMiddleware
@@ -92,7 +93,7 @@ bot = None  # Bot instance is assigned in main()
 
 def admin_telegram_ids():
     # Railway Variables bo‘limida ADMIN_TELEGRAM_IDS=123456789,987654321 ko‘rinishida beriladi.
-    raw = os.getenv("ADMIN_TELEGRAM_IDS", "")
+    raw = settings.admin_telegram_ids or os.getenv("ADMIN_TELEGRAM_IDS", "")
     return {x.strip() for x in raw.split(",") if x.strip()}
 
 
@@ -759,7 +760,10 @@ async def report(message:Message):
 
 @dp.message(F.text == "🌐 Web panel")
 async def web_panel(message:Message):
-    await message.answer("🌐 Web panel: https://tel-torg-production.up.railway.app")
+    if settings.web_app_url:
+        await message.answer("🌐 Web panel: " + settings.web_app_url.rstrip("/"))
+    else:
+        await message.answer("🌐 Web panel manzili hali sozlanmagan. Admin WEB_APP_URL qiymatini kiritishi kerak.")
 
 @dp.message()
 async def fallback(message:Message):
