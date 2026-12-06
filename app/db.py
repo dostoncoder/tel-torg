@@ -18,13 +18,31 @@ def get_db():
 
 
 def migrate_telegram_id_column():
-    """Existing PostgreSQL bot_users.telegram_id columnni BIGINT ga kengaytiradi."""
+    """PostgreSQL bot_users.telegram_id ustunini har ishga tushishda BIGINT ekanini ta'minlaydi."""
     if engine.dialect.name != "postgresql":
         return
+
     inspector = inspect(engine)
     if not inspector.has_table("bot_users"):
         return
-    column = next((c for c in inspector.get_columns("bot_users") if c["name"] == "telegram_id"), None)
-    if column is not None and "BIGINT" not in str(column["type"]).upper():
-        with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE bot_users ALTER COLUMN telegram_id TYPE BIGINT USING telegram_id::BIGINT"))
+
+    columns = {c["name"]: c for c in inspector.get_columns("bot_users")}
+    column = columns.get("telegram_id")
+    if column is None:
+        raise RuntimeError("bot_users.telegram_id ustuni topilmadi")
+
+    # Eski bazalarda ustun INTEGER bo'lib qolgan bo'lishi mumkin.
+    # ALTER TYPE BIGINT idempotent: ustun allaqachon BIGINT bo'lsa ham xavfsiz.
+    with engine.begin() as connection:
+        connection.execute(text(
+            "ALTER TABLE bot_users ALTER COLUMN telegram_id TYPE BIGINT "
+            "USING telegram_id::BIGINT"
+        ))
+
+    verified = {c["name"]: c for c in inspect(engine).get_columns("bot_users")}
+    actual_type = str(verified["telegram_id"]["type"]).upper()
+    if "BIGINT" not in actual_type:
+        raise RuntimeError(
+            f"telegram_id ustuni BIGINT ga o'tmadi; hozirgi turi: {actual_type}"
+        )
+    print("DB migration OK: bot_users.telegram_id = BIGINT", flush=True)
