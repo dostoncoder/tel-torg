@@ -238,9 +238,9 @@ async def show_telegram_id(message: Message, state: FSMContext):
     user = message.from_user
     username = f"@{user.username}" if user.username else "username mavjud emas"
     await message.answer(
-        "🆔 Telegram ID ma’lumotingiz:\\n\\n"
-        f"ID: <code>{user.id}</code>\\n"
-        f"Username: {username}\\n\\n"
+        "🆔 Telegram ID ma’lumotingiz:\n\n"
+        f"ID: <code>{user.id}</code>\n"
+        f"Username: {username}\n\n"
         "Ushbu ID raqamini TelTorg adminiga yuboring. "
         "Admin uni hamkor profilingizga biriktiradi.",
         parse_mode="HTML"
@@ -543,14 +543,14 @@ async def movement_currency(message: Message, state: FSMContext):
     db = SessionLocal()
     try:
         partners = db.query(Partner).order_by(Partner.name).all()
-        partner_text = "\\n".join(
+        partner_text = "\n".join(
             f"{p.id}. {p.name}" for p in partners[:50]
         ) or "Hozircha hamkorlar yo‘q."
     finally:
         db.close()
     await state.set_state(MovementForm.partner)
     await message.answer(
-        "Hamkor ID raqamini tanlang yoki - yuboring (hamkor tanlanmasa):\\n" + partner_text
+        "Hamkor ID raqamini tanlang yoki - yuboring (hamkor tanlanmasa):\n" + partner_text
     )
 
 @dp.message(MovementForm.partner)
@@ -603,12 +603,12 @@ async def movement_note(message: Message, state: FSMContext):
                 partner_chat_id = partner.telegram_chat_id.strip()
                 created_at = obj.created_at or datetime.utcnow()
                 notification_text = (
-                    "📦 Yangi mahsulot kirim qilindi!\\n\\n"
-                    f"Hamkor: {partner.name}\\n"
-                    f"Mahsulot: {product.name if product else '-'}\\n"
-                    f"Miqdori: {obj.quantity} {product.unit if product else ''}\\n"
-                    f"Birlik narxi: {obj.unit_price} {obj.currency}\\n"
-                    f"Ombor: {warehouse.name if warehouse else '-'}\\n"
+                    "📦 Yangi mahsulot kirim qilindi!\n\n"
+                    f"Hamkor: {partner.name}\n"
+                    f"Mahsulot: {product.name if product else '-'}\n"
+                    f"Miqdori: {obj.quantity} {product.unit if product else ''}\n"
+                    f"Birlik narxi: {obj.unit_price} {obj.currency}\n"
+                    f"Ombor: {warehouse.name if warehouse else '-'}\n"
                     f"Sana: {created_at.strftime('%d.%m.%Y %H:%M')}"
                 )
 
@@ -818,13 +818,13 @@ async def bot_users_list(message: Message):
             ).first()
             status = f"✅ Hamkor: {partner.name}" if partner else "⏳ Hamkorga biriktirilmagan"
             lines.append(
-                f"👤 {name} ({username})\\n"
-                f"🆔 ID: <code>{u.telegram_id}</code>\\n"
-                f"{status}\\n"
-                f"🕒 Oxirgi faollik: {u.last_seen_at.strftime('%d.%m.%Y %H:%M')}\\n"
+                f"👤 {name} ({username})\n"
+                f"🆔 ID: <code>{u.telegram_id}</code>\n"
+                f"{status}\n"
+                f"🕒 Oxirgi faollik: {u.last_seen_at.strftime('%d.%m.%Y %H:%M')}\n"
             )
         # Telegram xabar limiti 4096 belgi; ro‘yxatni bo‘lib yuboramiz.
-        output = "\\n".join(lines)
+        output = "\n".join(lines)
         for start in range(0, len(output), 3800):
             await message.answer(output[start:start + 3800], parse_mode="HTML")
     finally:
@@ -839,7 +839,8 @@ async def main():
     global bot
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
-    Base.metadata.create_all(bind=engine)\n    bot = Bot(token=settings.telegram_bot_token)\n    try:
+    Base.metadata.create_all(bind=engine)
+    bot = Bot(token=settings.telegram_bot_token)\n    try:
         await dp.start_polling(bot)
     finally:
         await bot.session.close()
