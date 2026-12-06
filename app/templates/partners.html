@@ -1,5 +1,12 @@
 {% extends "base.html" %}{% block content %}
 <header class="topbar"><div><p class="eyebrow">HAMKORLAR</p><h1>Hamkorlar</h1><p class="muted">Yetkazib beruvchilar va mijozlar hisobini yuriting.</p></div></header>
-<div class="panel"><h2>Yangi hamkor</h2><form class="formgrid" method="post"><input name="name" placeholder="Hamkor nomi" required><input name="phone" placeholder="Telefon raqami"><input name="telegram_chat_id" placeholder="Telegram chat ID (ixtiyoriy)"><button class="btn primary">Hamkorni saqlash</button></form></div>
-<div class="panel"><h2>Hamkorlar ro‘yxati</h2><table><tr><th>Hamkor</th><th>Telefon</th><th>Telegram ID</th><th>Hisob</th></tr>{% for x in items %}<tr><td>{{ x.name }}</td><td>{{ x.phone }}</td><td>{{ x.telegram_chat_id or "—" }}</td><td><a href="/partners/{{ x.id }}/balance">Balansni ko‘rish →</a></td></tr>{% else %}<tr><td colspan="4" class="empty">Hamkorlar hali kiritilmagan.</td></tr>{% endfor %}</table></div>
+{% if request.query_params.get('error') %}<div class="alert">Ma’lumot saqlanmadi. Login takrorlanmaganini va parol kamida 10 belgidan iboratligini tekshiring.</div>{% endif %}
+<div class="panel"><h2>Yangi hamkor</h2><form class="formgrid" method="post">
+<label>Hamkor nomi<input name="name" placeholder="Hamkor nomi" required></label>
+<label>Telefon<input name="phone" placeholder="Telefon raqami"></label>
+<label>Telegram chat ID<input name="telegram_chat_id" placeholder="Telegram chat ID (ixtiyoriy)"></label>
+<label>Shaxsiy kabinet logini<input name="account_username" placeholder="Login (ixtiyoriy)"></label>
+<label>Shaxsiy kabinet paroli<input name="account_password" type="password" minlength="10" placeholder="Kamida 10 belgi"></label>
+<button class="btn primary">Hamkorni saqlash</button></form><p class="muted">Login va parol kiritilsa, hamkor uchun shaxsiy kabinet ochiladi. Parol bazada xeshlangan holda saqlanadi.</p></div>
+<div class="panel"><h2>Hamkorlar ro‘yxati</h2><div class="tablewrap"><table><tr><th>Hamkor</th><th>Telefon</th><th>Telegram ID</th><th>Hisob</th></tr>{% for x in items %}<tr><td>{{ x.name }}</td><td>{{ x.phone }}</td><td>{{ x.telegram_chat_id or "—" }}</td><td><a href="/partners/{{ x.id }}/balance">Balansni ko‘rish →</a></td></tr>{% else %}<tr><td colspan="4" class="empty">Hamkorlar hali kiritilmagan.</td></tr>{% endfor %}</table></div></div>
 {% endblock %}
