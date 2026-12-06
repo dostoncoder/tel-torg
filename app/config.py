@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     app_name: str = "Tel Torg"
     environment: str = "development"
     web_app_url: str = ""
+    webhook_secret: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
