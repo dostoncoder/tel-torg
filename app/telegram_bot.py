@@ -602,14 +602,14 @@ async def movement_note(message: Message, state: FSMContext):
                 created_at = obj.created_at or datetime.utcnow()
                 direction = "KIRIM" if data["kind"] == "IN" else "CHIQIM"
                 notification_text = (
-                    f"<b>📦 MAHSULOT {direction} QILINDI</b>\\n"
-                    "━━━━━━━━━━━━━━━━━━\\n"
-                    f"🤝 <b>Hamkor:</b> {partner.name}\\n"
-                    f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\\n"
-                    f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\\n"
-                    f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\\n"
-                    f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\\n"
-                    f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}\\n"
+                    f"<b>📦 MAHSULOT {direction} QILINDI</b>\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    f"🤝 <b>Hamkor:</b> {partner.name}\n"
+                    f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\n"
+                    f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\n"
+                    f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\n"
+                    f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\n"
+                    f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}\n"
                     f"🕒 <b>Vaqt:</b> {created_at.strftime('%H:%M')}"
                 )
 
@@ -617,12 +617,12 @@ async def movement_note(message: Message, state: FSMContext):
         saved_warehouse = db.get(Warehouse, data["warehouse_id"])
         saved_partner = db.get(Partner, data["partner_id"]) if data.get("partner_id") else None
         await message.answer(
-            "✅ <b>" + ("KIRIM" if data["kind"] == "IN" else "CHIQIM") + " SAQLANDI</b>\\n"
-            "━━━━━━━━━━━━━━━━━━\\n"
-            f"📱 Mahsulot: {saved_product.name if saved_product else '-'}\\n"
-            f"📊 Miqdor: {obj.quantity} {saved_product.unit if saved_product else ''}\\n"
-            f"💰 Narx: {obj.unit_price:,.2f} {obj.currency}\\n"
-            f"🤝 Hamkor: {saved_partner.name if saved_partner else '-'}\\n"
+            "✅ <b>" + ("KIRIM" if data["kind"] == "IN" else "CHIQIM") + " SAQLANDI</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"📱 Mahsulot: {saved_product.name if saved_product else '-'}\n"
+            f"📊 Miqdor: {obj.quantity} {saved_product.unit if saved_product else ''}\n"
+            f"💰 Narx: {obj.unit_price:,.2f} {obj.currency}\n"
+            f"🤝 Hamkor: {saved_partner.name if saved_partner else '-'}\n"
             f"🏬 Ombor: {saved_warehouse.name if saved_warehouse else '-'}",
             parse_mode="HTML",
             reply_markup=MENU
@@ -665,8 +665,8 @@ async def partner_my_movements(message: Message):
         lines = ["📥 <b>SIZNING KIRIM-CHIQIMLARINGIZ</b>", ""]
         for m in rows:
             label = "📥 Kirim" if m.movement_type == "IN" else ("📤 Chiqim" if m.movement_type == "OUT" else m.movement_type)
-            lines.append(f"{label} — <b>{m.product.name}</b>\\n📊 {m.quantity} {m.product.unit} | 💰 {m.unit_price:,.2f} {m.currency}\\n🏬 {m.warehouse.name} | 🗓 {m.created_at.strftime('%d.%m.%Y %H:%M')}\\n")
-        await message.answer("\\n".join(lines)[:3900] if rows else "Sizga tegishli kirim yoki chiqimlar hali mavjud emas.", parse_mode="HTML", reply_markup=PARTNER_HOME)
+            lines.append(f"{label} — <b>{m.product.name}</b>\n📊 {m.quantity} {m.product.unit} | 💰 {m.unit_price:,.2f} {m.currency}\n🏬 {m.warehouse.name} | 🗓 {m.created_at.strftime('%d.%m.%Y %H:%M')}\n")
+        await message.answer("\n".join(lines)[:3900] if rows else "Sizga tegishli kirim yoki chiqimlar hali mavjud emas.", parse_mode="HTML", reply_markup=PARTNER_HOME)
     finally:
         db.close()
 
@@ -682,8 +682,8 @@ async def partner_my_payments(message: Message):
         lines = ["💳 <b>SIZNING TO‘LOVLARINGIZ</b>", ""]
         for p in rows:
             direction = "Hamkorga berildi" if p.direction == "TO_PARTNER" else "Hamkordan olindi"
-            lines.append(f"• {direction}: <b>{p.amount:,.2f} {p.currency}</b>\\n🗓 {p.created_at.strftime('%d.%m.%Y %H:%M')}\\nIzoh: {p.note or '-'}\\n")
-        await message.answer("\\n".join(lines)[:3900] if rows else "Sizda hozircha to‘lovlar mavjud emas.", parse_mode="HTML", reply_markup=PARTNER_HOME)
+            lines.append(f"• {direction}: <b>{p.amount:,.2f} {p.currency}</b>\n🗓 {p.created_at.strftime('%d.%m.%Y %H:%M')}\nIzoh: {p.note or '-'}\n")
+        await message.answer("\n".join(lines)[:3900] if rows else "Sizda hozircha to‘lovlar mavjud emas.", parse_mode="HTML", reply_markup=PARTNER_HOME)
     finally:
         db.close()
 
@@ -705,8 +705,8 @@ async def partner_my_balance(message: Message):
                 balances[p.currency] += -p.amount if p.direction == "TO_PARTNER" else p.amount
         lines = ["📊 <b>SIZNING HISOB-KITOBINGIZ</b>", ""]
         lines += [f"💰 {code}: <b>{amount:,.2f}</b>" for code, amount in balances.items()]
-        lines.append("\\n<i>Musbat summa — TelTorg sizga qarzdor; manfiy summa — siz TelTorg’ga qarzdorsiz.</i>")
-        await message.answer("\\n".join(lines), parse_mode="HTML", reply_markup=PARTNER_HOME)
+        lines.append("\n<i>Musbat summa — TelTorg sizga qarzdor; manfiy summa — siz TelTorg’ga qarzdorsiz.</i>")
+        await message.answer("\n".join(lines), parse_mode="HTML", reply_markup=PARTNER_HOME)
     finally:
         db.close()
 
@@ -726,8 +726,8 @@ async def partner_my_products(message: Message):
         lines = ["📦 <b>SIZNING MAHSULOTLARINGIZ</b>", ""]
         for (name, warehouse, unit), qty in totals.items():
             if qty:
-                lines.append(f"• <b>{name}</b>\\n🏬 {warehouse}: {qty} {unit}\\n")
-        await message.answer("\\n".join(lines)[:3900] if len(lines) > 2 else "Hozircha sizga tegishli mahsulot qoldig‘i yo‘q.", parse_mode="HTML", reply_markup=PARTNER_HOME)
+                lines.append(f"• <b>{name}</b>\n🏬 {warehouse}: {qty} {unit}\n")
+        await message.answer("\n".join(lines)[:3900] if len(lines) > 2 else "Hozircha sizga tegishli mahsulot qoldig‘i yo‘q.", parse_mode="HTML", reply_markup=PARTNER_HOME)
     finally:
         db.close()
 
