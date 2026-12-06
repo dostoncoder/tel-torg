@@ -158,8 +158,12 @@ class AccessControlMiddleware(BaseMiddleware):
             )
             return
 
-        # Hamkor sifatida ro‘yxatdan o‘tmagan foydalanuvchiga tizim yopiq.
+        # Ro‘yxatdan o‘tmagan foydalanuvchi ham o‘z Telegram ID sini olishi mumkin.
         text = (getattr(event, "text", "") or "").strip()
+        if text in ("/myid", "/id"):
+            return await handler(event, data)
+
+        # Boshqa amallar faqat ro‘yxatdan o‘tgan foydalanuvchilarga ochiq.
         if text == "/start":
             await event.answer(
                 "TelTorg tizimiga kirish uchun admin sizning Telegram ID raqamingizni "
