@@ -32,7 +32,7 @@ def dec(value):
 def hash_partner_password(password, salt=None):
     salt = salt or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 260000).hex()
-    return f"{salt}\${digest}"
+    return salt + "$" + digest
 
 def verify_partner_password(password, stored):
     try:
