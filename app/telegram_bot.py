@@ -12,7 +12,7 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from sqlalchemy import func, or_
 
 from .config import settings
-from .db import SessionLocal, Base, engine
+from .db import SessionLocal, Base, engine, migrate_telegram_id_column
 from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog, BotUser
 
 
@@ -925,6 +925,7 @@ async def main():
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
     Base.metadata.create_all(bind=engine)
+    migrate_telegram_id_column()
     bot = Bot(token=settings.telegram_bot_token)
     try:
         await dp.start_polling(bot)
