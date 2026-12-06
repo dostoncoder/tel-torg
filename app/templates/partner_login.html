@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block content %}
+<div class="login-wrap"><div class="login-card">
+<div class="brand center"><span class="brandmark">TT</span><div><b>Tel Torg</b><small>Hamkor kabineti</small></div></div>
+<h1>Hamkor kirishi</h1><p class="muted">Shaxsiy hisobingizga kirish uchun login va parolni kiriting.</p>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/partner/login"><label>Login</label><input name="username" autocomplete="username" required><label>Parol</label><input name="password" type="password" autocomplete="current-password" required><button class="btn primary full">Kirish</button></form>
+<p class="hint"><a href="/login">Admin kirishiga qaytish</a></p>
+</div></div>{% endblock %}
