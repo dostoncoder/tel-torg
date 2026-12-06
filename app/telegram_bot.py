@@ -234,9 +234,11 @@ async def start(message: Message, state: FSMContext):
             record.last_name = user.last_name or ""
             record.last_seen_at = datetime.utcnow()
         db.commit()
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        raise
+        # Foydalanuvchining /start javobi BotUser statistikasi yozilmay qolganida
+        # ham ishlashi kerak; xatoni logga yozib, menyuni ko‘rsatamiz.
+        print(f"BotUser tracking error for {user.id}: {exc}", flush=True)
     finally:
         db.close()
     await show_home(message)
