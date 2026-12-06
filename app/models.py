@@ -17,6 +17,7 @@ class Partner(Base):
     name: Mapped[str] = mapped_column(String(160))
     phone: Mapped[str] = mapped_column(String(40), default="")
     telegram_chat_id: Mapped[str] = mapped_column(String(80), default="")
+    notification_chat_id: Mapped[str] = mapped_column(String(80), default="")
     note: Mapped[str] = mapped_column(Text, default="")
 
 class PartnerAccount(Base):
