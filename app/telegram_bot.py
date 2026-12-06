@@ -12,7 +12,7 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from sqlalchemy import func, or_
 
 from .config import settings
-from .db import SessionLocal, Base, engine, migrate_telegram_id_column
+from .db import SessionLocal, Base, engine, migrate_telegram_id_column, migrate_partner_notification_column
 from .models import Product, Warehouse, Partner, PartnerAccount, StockMovement, Payment, AuditLog, BotUser
 
 
@@ -96,6 +96,7 @@ WAREHOUSE_MENU = kb([
 PARTNER_MENU = kb([
     ["➕ Hamkor qo‘shish", "📋 Hamkorlar ro‘yxati"],
     ["🔎 Hamkor qidirish", "🗑 Hamkor o‘chirish"],
+    ["🔔 Guruh ulash"],
     ["⬅️ Bosh menyu"],
 ])
 CANCEL = kb([["❌ Bekor qilish"], ["⬅️ Bosh menyu"]])
@@ -189,6 +190,25 @@ class AccessControlMiddleware(BaseMiddleware):
 
 
 dp.message.middleware(AccessControlMiddleware())
+
+
+async def send_partner_notification(partner, text):
+    errors = []
+    if partner.telegram_chat_id and bot is not None:
+        try:
+            await bot.send_message(chat_id=partner.telegram_chat_id.strip(), text=text, parse_mode="HTML")
+            return "private"
+        except Exception as exc:
+            errors.append(str(exc))
+            print(f"Private notification failed for partner {partner.id}: {exc}", flush=True)
+    if partner.notification_chat_id and bot is not None:
+        try:
+            await bot.send_message(chat_id=partner.notification_chat_id.strip(), text=text, parse_mode="HTML")
+            return "group"
+        except Exception as exc:
+            errors.append(str(exc))
+            print(f"Group notification failed for partner {partner.id}: {exc}", flush=True)
+    return "failed:" + ("; ".join(errors) if errors else "chat_id_not_configured")
 
 
 def parse_positive(value, label="Miqdor"):
@@ -468,6 +488,43 @@ async def partner_chat_id(message: Message, state: FSMContext):
     finally:
         db.close()
         await state.clear()
+
+@dp.message(F.text == "🔔 Guruh ulash")
+async def partner_group_link_help(message: Message):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu amal faqat admin uchun.")
+        return
+    await message.answer("Botni hamkor bilan birga guruhga qo‘shing, so‘ng guruhda /setnotify HAMKOR_ID yuboring. Masalan: /setnotify 4")
+
+
+@dp.message(Command("setnotify"))
+async def set_partner_notification_group(message: Message):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu buyruq faqat admin uchun.")
+        return
+    if message.chat.type not in ("group", "supergroup"):
+        await message.answer("Buyruqni guruh ichida yuboring: /setnotify HAMKOR_ID")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /setnotify HAMKOR_ID")
+        return
+    db = SessionLocal()
+    try:
+        partner = db.get(Partner, int(parts[1]))
+        if not partner:
+            await message.answer("Hamkor topilmadi.")
+            return
+        partner.notification_chat_id = str(message.chat.id)
+        audit(db, "partner_notification_group_linked", f"partner={partner.id}; chat={message.chat.id}")
+        db.commit()
+        await message.answer(f"Ulandi: {partner.name}")
+    except Exception as exc:
+        db.rollback()
+        await message.answer(f"Xatolik: {exc}")
+    finally:
+        db.close()
+
 
 @dp.message(F.text == "📋 Hamkorlar ro‘yxati")
 async def partner_list(message: Message):
@@ -772,12 +829,14 @@ async def movement_note(message: Message, state: FSMContext):
             reply_markup=MENU
         )
 
+        notification_status = await send_partner_notification(partner, notification_text) if partner and notification_text else None
         if partner:
-            if notification_text and partner_chat_id and bot is not None:
-                try:
-                    await bot.send_message(chat_id=partner_chat_id, text=notification_text, parse_mode="HTML")
-                except Exception:
-                    pass
+            if notification_status == "private":
+                await message.answer("🔔 Hamkorga shaxsiy xabar yuborildi.")
+            elif notification_status == "group":
+                await message.answer("🔔 Hamkor guruhiga xabar yuborildi.")
+            else:
+                await message.answer("⚠️ Kirim saqlandi, lekin xabar yuborilmadi. Hamkor ID yoki guruh ulanishini tekshiring.")
     except Exception as e:
         db.rollback()
         await message.answer(f"Xatolik: {e}", reply_markup=MENU)
@@ -1069,6 +1128,7 @@ async def main():
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
     Base.metadata.create_all(bind=engine)
     migrate_telegram_id_column()
+    migrate_partner_notification_column()
     bot = Bot(token=settings.telegram_bot_token)
     try:
         await dp.start_polling(bot)
