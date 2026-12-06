@@ -603,14 +603,14 @@ async def movement_note(message: Message, state: FSMContext):
                 partner_chat_id = partner.telegram_chat_id.strip()
                 created_at = obj.created_at or datetime.utcnow()
                 notification_text = (
-                    "<b>📦 YANGI MAHSULOT KIRIM QILINDI</b>\\n"
-                    "━━━━━━━━━━━━━━━━━━\\n"
-                    f"🤝 <b>Hamkor:</b> {partner.name}\\n"
-                    f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\\n"
-                    f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\\n"
-                    f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\\n"
-                    f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\\n"
-                    f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}\\n"
+                    "<b>📦 YANGI MAHSULOT KIRIM QILINDI</b>\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    f"🤝 <b>Hamkor:</b> {partner.name}\n"
+                    f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\n"
+                    f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\n"
+                    f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\n"
+                    f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\n"
+                    f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}\n"
                     f"🕒 <b>Vaqt:</b> {created_at.strftime('%H:%M')}"
                 )
 
@@ -842,7 +842,8 @@ async def main():
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
     Base.metadata.create_all(bind=engine)
-    bot = Bot(token=settings.telegram_bot_token)\n    try:
+    bot = Bot(token=settings.telegram_bot_token)
+    try:
         await dp.start_polling(bot)
     finally:
         await bot.session.close()
