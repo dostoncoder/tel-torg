@@ -113,20 +113,23 @@ def find_partner_by_chat_id(chat_id):
 
 
 async def show_home(message):
-    if is_admin_user(message.from_user.id):
-        await message.answer("Admin bosh menyusi:", reply_markup=MENU)
-        return
+    # Hamkor yozuvi mavjud bo‘lsa, shaxsiy panel ustuvor bo‘ladi.
+    # Bu Telegram ID adminlar ro‘yxatida ham turgan test akkauntlarda
+    # admin menyusi hamkor panelini bosib ketishining oldini oladi.
     partner = find_partner_by_chat_id(message.from_user.id)
     if partner:
         await message.answer(
             f"Assalomu alaykum, {partner.name}! Shaxsiy hamkor panelingiz.",
             reply_markup=PARTNER_HOME
         )
-    else:
-        await message.answer(
-            "Sizning Telegram profilingiz TelTorg tizimida hamkorga biriktirilmagan. "
-            "Admin bilan bog‘laning."
-        )
+        return
+    if is_admin_user(message.from_user.id):
+        await message.answer("Admin bosh menyusi:", reply_markup=MENU)
+        return
+    await message.answer(
+        "Sizning Telegram profilingiz TelTorg tizimida hamkorga biriktirilmagan. "
+        "Admin bilan bog‘laning."
+    )
 
 
 class AccessControlMiddleware(BaseMiddleware):
@@ -135,11 +138,9 @@ class AccessControlMiddleware(BaseMiddleware):
         if user is None:
             return await handler(event, data)
 
-        # Admin to‘liq menyu va barcha boshqaruv amallariga ega.
-        if is_admin_user(user.id):
-            return await handler(event, data)
-
-        # Telegram ID hamkor yozuvida topilsa, faqat shaxsiy panelga ruxsat.
+        # Hamkor yozuvi mavjud bo‘lsa, faqat shaxsiy panelga ruxsat beriladi.
+        # Hamkor roli admin ID ro‘yxatidan ustun: aks holda hamkor tugmalari
+        # admin handlerlariga o‘tib ketishi mumkin.
         partner = find_partner_by_chat_id(user.id)
         if partner:
             text = (getattr(event, "text", "") or "").strip()
@@ -162,6 +163,10 @@ class AccessControlMiddleware(BaseMiddleware):
                 reply_markup=PARTNER_HOME
             )
             return
+
+        # Hamkor sifatida biriktirilmagan admin to‘liq boshqaruvga ega.
+        if is_admin_user(user.id):
+            return await handler(event, data)
 
         # Har qanday foydalanuvchiga /start va ID olishga ruxsat.
         text = (getattr(event, "text", "") or "").strip()
