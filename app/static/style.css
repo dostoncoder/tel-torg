@@ -17,3 +17,49 @@ label{display:inline-block;color:var(--muted);font-weight:650;font-size:13px;mar
 @media(max-width:1150px){.sidebar{width:230px}.main{margin-left:230px;padding:28px 22px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.quick{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:850px){.sidebar{display:none;position:fixed;inset:0 auto 0 0;width:min(82vw,310px);height:100dvh;overflow-y:auto;z-index:1001;transform:none}.sidebar.is-open{display:flex}.mobilebar{display:flex;position:fixed;inset:0 0 auto;z-index:1000;min-height:66px;padding:10px 15px;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--line)}.brand.compact{padding:0}.mobile-actions{display:flex;gap:8px}.mobile-actions button{width:42px;height:42px;padding:0;border-radius:12px}.icon-only,.menu-toggle{background:var(--surface-2);color:var(--primary);border:1px solid var(--line)}.sidebar-scrim.is-visible{display:block;position:fixed;inset:0;z-index:1000;background:#080d18a8}.main{width:100%;margin:0;padding:88px 16px 36px}.authmain{padding:20px 15px}.topbar{margin-bottom:20px}.panel{padding:17px}}
 @media(max-width:560px){body{font-size:14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:17px 0}.stat{padding:14px}.stat b{font-size:22px}.quick{grid-template-columns:1fr 1fr;gap:9px}.quick a{padding:13px}.formrow,.formgrid{grid-template-columns:1fr}.formrow button,.formgrid button{width:100%}.panel{padding:15px;border-radius:15px}.topbar{display:block}.topbar>.btn{margin-top:12px}.topbar h1{font-size:26px}.login-card{padding:25px 20px}}
+
+
+/* Tel Torg UI polish */
+:root{--radius-lg:20px}
+.sidebar{gap:18px;padding:22px 14px 16px}
+nav a{min-height:42px;padding:9px 11px;font-size:14px}
+nav a:focus-visible,.theme-toggle:focus-visible,.menu-toggle:focus-visible{outline:3px solid color-mix(in srgb,var(--primary) 35%,transparent);outline-offset:2px}
+nav a[aria-current=page]{background:var(--soft);color:var(--primary)}
+.main{padding-top:32px}
+.topbar{align-items:center}
+.topbar h1{font-size:clamp(25px,3vw,32px)}
+.topbar .pill{white-space:nowrap}
+.stat{border-radius:18px;transition:transform .16s,border-color .16s}
+.stat:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--primary) 35%,var(--line))}
+.quick a{min-height:132px;align-content:start;border-radius:16px;padding:17px}
+.quick a>strong{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--soft);font-size:22px}
+.panel{border-radius:20px}
+.tablewrap{border-radius:14px}
+.mobilebar{min-height:64px;padding:9px 16px;box-shadow:0 3px 16px rgba(20,39,78,.05)}
+.mobilebar .brandmark{width:40px;height:40px;flex-basis:40px}
+.sidebar{box-shadow:12px 0 38px rgba(10,20,40,.08)}
+.sidebar-scrim.is-visible{backdrop-filter:blur(2px)}
+@media(max-width:850px){
+ .sidebar{width:min(84vw,320px);padding:20px 15px 16px;gap:17px}
+ .sidebar nav{gap:4px}
+ .sidebar nav a{min-height:46px;font-size:14px}
+ .main{padding:84px 16px 34px}
+ .topbar{align-items:flex-start}
+ .topbar .pill{margin-top:4px}
+}
+@media(max-width:560px){
+ .topbar{gap:10px}
+ .topbar h1{font-size:25px}
+ .topbar p.muted{font-size:14px}
+ .stats{gap:10px}
+ .stat{min-height:112px;padding:14px 13px}
+ .stat span{font-size:12px}
+ .stat b{font-size:23px}
+ .stat small{font-size:11px}
+ .quick{gap:9px}
+ .quick a{min-height:126px;padding:13px}
+ .quick a>b{font-size:13px}
+ .quick a>small{font-size:11px;line-height:1.4}
+ .panelhead{align-items:flex-start}
+ .panel{margin-bottom:14px}
+}
