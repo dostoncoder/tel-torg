@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block content %}
+<header class="topbar"><div><p class="eyebrow">TEL TORG / HAMKOR KABINETI</p><h1>Xush kelibsiz, {{ partner.name }}</h1><p class="muted">Siz faqat o‘zingizga tegishli kirimlar, to‘lovlar va hisob-kitoblarni ko‘rasiz.</p></div><a class="btn" href="/partner/logout">Chiqish</a></header>
+<section class="stats">
+{% for code in ["UZS","USD","RUB"] %}<article class="stat"><span>Hisob balansi · {{ code }}</span><b>{{ "%.2f"|format(balances[code]) }}</b><small>Musbat — Tel Torg sizga qarzdor</small></article>{% endfor %}
+</section>
+<div class="panel"><h2>Mening kirimlarim</h2><div class="tablewrap"><table><tr><th>Sana</th><th>Mahsulot</th><th>Ombor</th><th>Miqdor</th><th>Narx</th><th>Holat</th></tr>{% for m in movements %}<tr><td>{{ m.created_at.strftime("%d.%m.%Y %H:%M") }}</td><td>{{ m.product.name }}</td><td>{{ m.warehouse.name }}</td><td>{{ m.quantity }} {{ m.product.unit }}</td><td>{{ m.unit_price }} {{ m.currency }}</td><td>{{ "Kirim" if m.movement_type == "IN" else "Chiqim" }}</td></tr>{% else %}<tr><td colspan="6" class="empty">Hozircha kirim yoki chiqim mavjud emas.</td></tr>{% endfor %}</table></div></div>
+<div class="panel"><h2>Mening to‘lovlarim</h2><div class="tablewrap"><table><tr><th>Sana</th><th>Yo‘nalish</th><th>Summa</th><th>Izoh</th></tr>{% for p in payments %}<tr><td>{{ p.created_at.strftime("%d.%m.%Y %H:%M") }}</td><td>{{ "Hamkorga berildi" if p.direction == "TO_PARTNER" else "Hamkordan olindi" }}</td><td>{{ p.amount }} {{ p.currency }}</td><td>{{ p.note or "—" }}</td></tr>{% else %}<tr><td colspan="4" class="empty">To‘lovlar mavjud emas.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

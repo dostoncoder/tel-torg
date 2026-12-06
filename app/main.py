@@ -1,4 +1,5 @@
 from decimal import Decimal, InvalidOperation
+import hashlib, hmac, json, secrets, os, urllib.request, urllib.error
 from fastapi import FastAPI, Request, Depends, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from .config import settings
 from .db import Base, engine, get_db
-from .models import Warehouse, Partner, Product, StockMovement, Payment, AuditLog
+from .models import Warehouse, Partner, PartnerAccount, Product, StockMovement, Payment, AuditLog
 from .security import is_authenticated
 
 Base.metadata.create_all(bind=engine)
@@ -27,6 +28,71 @@ def dec(value):
         return d
     except (InvalidOperation, ValueError):
         raise ValueError("Miqdor va summa noldan katta bo‘lishi kerak")
+
+def hash_partner_password(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 260000).hex()
+    return salt + "$" + digest
+
+def verify_partner_password(password, stored):
+    try:
+        salt, expected = stored.split("$", 1)
+        actual = hash_partner_password(password, salt).split("$", 1)[1]
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, AttributeError):
+        return False
+
+def partner_balances(db, partner_id):
+    balances = {"USD": Decimal("0"), "UZS": Decimal("0"), "RUB": Decimal("0")}
+    for movement in db.query(StockMovement).filter(
+        StockMovement.partner_id == partner_id,
+        StockMovement.movement_type.in_(("IN", "OUT"))
+    ).all():
+        if movement.currency in balances:
+            value = movement.quantity * movement.unit_price
+            balances[movement.currency] += value if movement.movement_type == "IN" else -value
+    for payment in db.query(Payment).filter_by(partner_id=partner_id).all():
+        if payment.currency in balances:
+            balances[payment.currency] += -payment.amount if payment.direction == "TO_PARTNER" else payment.amount
+    return balances
+
+def telegram_send(chat_id, message):
+    if not settings.telegram_bot_token or not str(chat_id).strip():
+        return False
+    payload = json.dumps({"chat_id": str(chat_id).strip(), "text": message, "parse_mode": "HTML"}).encode("utf-8")
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
+        data=payload, headers={"Content-Type": "application/json"}, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            return bool(json.loads(response.read().decode("utf-8")).get("ok"))
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        return False
+
+
+def send_partner_telegram(partner, movement):
+    if not partner.telegram_chat_id.strip():
+        return False
+    direction = "KIRIM" if movement.movement_type == "IN" else "CHIQIM"
+    message = (
+        f"<b>📦 MAHSULOT {direction} QILINDI</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🤝 <b>Hamkor:</b> {partner.name}\n"
+        f"📱 <b>Mahsulot:</b> {movement.product.name}\n"
+        f"📊 <b>Miqdori:</b> {movement.quantity} {movement.product.unit}\n"
+        f"💰 <b>Birlik narxi:</b> {movement.unit_price:,.2f} {movement.currency}\n"
+        f"🏬 <b>Ombor:</b> {movement.warehouse.name}\n"
+        f"📅 <b>Sana:</b> {movement.created_at.strftime('%d.%m.%Y')}\n"
+        f"🕒 <b>Vaqt:</b> {movement.created_at.strftime('%H:%M')}"
+    )
+    return telegram_send(partner.telegram_chat_id, message)
+
+
+def notify_admins_telegram(message):
+    admin_ids = [x.strip() for x in os.getenv("ADMIN_TELEGRAM_IDS", "").split(",") if x.strip()]
+    results = [telegram_send(chat_id, message) for chat_id in admin_ids]
+    return all(results) if results else False
 
 def stock_balance(db, product_id, warehouse_id):
     rows = db.query(StockMovement.movement_type, func.sum(StockMovement.quantity)).filter(
@@ -64,6 +130,41 @@ def logout(request: Request):
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
+@app.get("/partner/login", response_class=HTMLResponse)
+def partner_login_page(request: Request):
+    return page(request, "partner_login.html", error=None)
+
+@app.post("/partner/login")
+def partner_login(request: Request, username: str = Form(...), password: str = Form(...),
+                  db: Session = Depends(get_db)):
+    account = db.query(PartnerAccount).filter_by(username=username.strip()).first()
+    if account and verify_partner_password(password, account.password_hash):
+        request.session.clear()
+        request.session["partner_id"] = account.partner_id
+        return RedirectResponse("/partner", status_code=303)
+    return page(request, "partner_login.html", error="Login yoki parol noto‘g‘ri")
+
+@app.get("/partner/logout")
+def partner_logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/partner/login", status_code=303)
+
+@app.get("/partner", response_class=HTMLResponse)
+def partner_portal(request: Request, db: Session = Depends(get_db)):
+    partner_id = request.session.get("partner_id")
+    if not partner_id:
+        return RedirectResponse("/partner/login", status_code=303)
+    partner = db.get(Partner, partner_id)
+    if not partner:
+        request.session.clear()
+        return RedirectResponse("/partner/login", status_code=303)
+    movements = db.query(StockMovement).filter_by(partner_id=partner_id).order_by(
+        StockMovement.created_at.desc()).limit(100).all()
+    payments = db.query(Payment).filter_by(partner_id=partner_id).order_by(
+        Payment.created_at.desc()).limit(100).all()
+    return page(request, "partner_portal.html", partner=partner, movements=movements,
+                payments=payments, balances=partner_balances(db, partner_id))
+
 @app.get("/warehouses", response_class=HTMLResponse)
 def warehouses_page(request: Request, db: Session = Depends(get_db)):
     if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
@@ -82,13 +183,46 @@ def add_warehouse(request: Request, name: str = Form(...), location: str = Form(
 @app.get("/partners", response_class=HTMLResponse)
 def partners_page(request: Request, db: Session = Depends(get_db)):
     if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
-    return page(request, "partners.html", items=db.query(Partner).order_by(Partner.id.desc()).all())
+    accounts = {x.partner_id: x for x in db.query(PartnerAccount).all()}
+    return page(request, "partners.html", items=db.query(Partner).order_by(Partner.id.desc()).all(), accounts=accounts)
 
 @app.post("/partners")
-def add_partner(request: Request, name: str = Form(...), phone: str = Form(""), telegram_chat_id: str = Form(""), db: Session = Depends(get_db)):
+def add_partner(request: Request, name: str = Form(...), phone: str = Form(""),
+                telegram_chat_id: str = Form(""), account_username: str = Form(""),
+                account_password: str = Form(""), db: Session = Depends(get_db)):
     if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
-    db.add(Partner(name=name.strip(), phone=phone.strip(), telegram_chat_id=telegram_chat_id.strip()))
-    db.add(AuditLog(action="partner_created", details=name.strip()))
+    username, password = account_username.strip(), account_password
+    if bool(username) != bool(password) or (username and len(password) < 10):
+        return RedirectResponse("/partners?error=account", status_code=303)
+    if username and db.query(PartnerAccount).filter_by(username=username).first():
+        return RedirectResponse("/partners?error=username", status_code=303)
+    try:
+        partner = Partner(name=name.strip(), phone=phone.strip(), telegram_chat_id=telegram_chat_id.strip())
+        db.add(partner)
+        db.flush()
+        if username:
+            db.add(PartnerAccount(partner_id=partner.id, username=username, password_hash=hash_partner_password(password)))
+        db.add(AuditLog(action="partner_created", details=name.strip()))
+        db.commit()
+    except Exception:
+        db.rollback()
+        return RedirectResponse("/partners?error=save", status_code=303)
+    return RedirectResponse("/partners", status_code=303)
+
+@app.post("/partners/{partner_id}/account")
+def create_partner_account(request: Request, partner_id: int, account_username: str = Form(...),
+                           account_password: str = Form(...), db: Session = Depends(get_db)):
+    if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
+    username = account_username.strip()
+    if len(username) < 3 or len(account_password) < 10:
+        return RedirectResponse("/partners?error=account", status_code=303)
+    if not db.get(Partner, partner_id) or db.query(PartnerAccount).filter(
+        (PartnerAccount.username == username) | (PartnerAccount.partner_id == partner_id)
+    ).first():
+        return RedirectResponse("/partners?error=username", status_code=303)
+    db.add(PartnerAccount(partner_id=partner_id, username=username,
+                          password_hash=hash_partner_password(account_password)))
+    db.add(AuditLog(action="partner_account_created", details=f"partner={partner_id}"))
     db.commit()
     return RedirectResponse("/partners", status_code=303)
 
@@ -130,11 +264,25 @@ def add_movement(request: Request, product_id: int = Form(...), warehouse_id: in
         if movement_type == "OUT" and stock_balance(db, product_id, warehouse_id) < qty:
             return RedirectResponse("/movements?error=stock", status_code=303)
         p_id = int(partner_id) if partner_id else None
-        db.add(StockMovement(product_id=product_id, warehouse_id=warehouse_id,
+        movement = StockMovement(product_id=product_id, warehouse_id=warehouse_id,
             partner_id=p_id, movement_type=movement_type, quantity=qty,
-            unit_price=price, currency=currency, note=note.strip()))
+            unit_price=price, currency=currency, note=note.strip())
+        db.add(movement)
         db.add(AuditLog(action="stock_"+movement_type.lower(), details=f"product={product_id}, qty={qty}, warehouse={warehouse_id}"))
         db.commit()
+        if p_id:
+            partner = db.get(Partner, p_id)
+            if partner:
+                send_partner_telegram(partner, movement)
+        direction_label = "KIRIM" if movement_type == "IN" else "CHIQIM"
+        notify_admins_telegram(
+            f"<b>📦 MAHSULOT {direction_label} QILINDI</b>\n"
+            f"Mahsulot: {movement.product.name}\n"
+            f"Miqdor: {movement.quantity} {movement.product.unit}\n"
+            f"Hamkor: {db.get(Partner, p_id).name if p_id and db.get(Partner, p_id) else '-'}\n"
+            f"Ombor: {movement.warehouse.name}\n"
+            f"Vaqt: {movement.created_at.strftime('%d.%m.%Y %H:%M')}"
+        )
     except Exception:
         db.rollback()
         return RedirectResponse("/movements?error=invalid", status_code=303)
@@ -177,17 +325,7 @@ def partner_balance(request: Request, partner_id: int, db: Session = Depends(get
     if not is_authenticated(request): return RedirectResponse("/login", status_code=303)
     partner = db.get(Partner, partner_id)
     if not partner: return RedirectResponse("/partners", status_code=303)
-    # Positive balance means we owe partner; negative means partner owes us.
-    balances = {"USD": Decimal("0"), "UZS": Decimal("0"), "RUB": Decimal("0")}
-    # IN: goods received from partner (we owe them); OUT: goods delivered to partner (they owe us).
-    for m in db.query(StockMovement).filter(StockMovement.partner_id == partner_id,
-            StockMovement.movement_type.in_(("IN", "OUT"))).all():
-        if m.currency in balances:
-            value = m.quantity * m.unit_price
-            balances[m.currency] += value if m.movement_type == "IN" else -value
-    for pay in db.query(Payment).filter_by(partner_id=partner_id).all():
-        if pay.direction == "TO_PARTNER": balances[pay.currency] -= pay.amount
-        else: balances[pay.currency] += pay.amount
+    balances = partner_balances(db, partner_id)
     return page(request, "balance.html", partner=partner, balances=balances)
 
 @app.get("/transfers", response_class=HTMLResponse)

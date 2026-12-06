@@ -1,5 +1,7 @@
+
 import asyncio
 import os
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from aiogram import Bot, Dispatcher, F, BaseMiddleware
@@ -10,8 +12,8 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from sqlalchemy import func, or_
 
 from .config import settings
-from .db import SessionLocal
-from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog
+from .db import SessionLocal, Base, engine
+from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog, BotUser
 
 
 class ProductForm(StatesGroup):
@@ -67,6 +69,7 @@ MENU = kb([
     ["📥 Kirim", "📤 Chiqim"],
     ["🔄 Omborlararo o'tkazma", "📊 Hisobot"],
     ["📦 Ombor qoldig‘i", "🌐 Web panel"],
+    ["👥 Botdagi foydalanuvchilar"],
 ])
 PRODUCT_MENU = kb([
     ["➕ Mahsulot qo‘shish", "📋 Mahsulotlar ro‘yxati"],
@@ -143,7 +146,7 @@ class AccessControlMiddleware(BaseMiddleware):
             allowed = {
                 "📥 Mening kirimlarim", "💳 Mening to‘lovlarim",
                 "📊 Mening qarzdorligim", "📦 Mening mahsulotlarim",
-                "⬅️ Bosh menyu", "/menu", "/start"
+                "⬅️ Bosh menyu", "/menu", "/start", "/myid", "/id"
             }
             if text in allowed:
                 return await handler(event, data)
@@ -157,15 +160,12 @@ class AccessControlMiddleware(BaseMiddleware):
             )
             return
 
-        # Hamkor sifatida ro‘yxatdan o‘tmagan foydalanuvchiga tizim yopiq.
+        # Har qanday foydalanuvchiga /start va ID olishga ruxsat.
         text = (getattr(event, "text", "") or "").strip()
-        if text == "/start":
-            await event.answer(
-                "TelTorg tizimiga kirish uchun admin sizning Telegram ID raqamingizni "
-                "hamkor profilingizga biriktirishi kerak."
-            )
-        else:
-            await event.answer("Kirishga ruxsat yo‘q. Admin bilan bog‘laning.")
+        if text in ("/start", "/myid", "/id"):
+            return await handler(event, data)
+
+        await event.answer("Kirishga ruxsat yo‘q. Admin bilan bog‘laning.")
         return
 
 
@@ -207,10 +207,43 @@ async def ask_choice(message, title, rows):
 @dp.message(CommandStart())
 async def start(message: Message, state: FSMContext):
     await state.clear()
+    user = message.from_user
+    db = SessionLocal()
+    try:
+        record = db.get(BotUser, user.id)
+        if record is None:
+            record = BotUser(
+                telegram_id=user.id,
+                username=user.username or "",
+                first_name=user.first_name or "",
+                last_name=user.last_name or "",
+            )
+            db.add(record)
+        else:
+            record.username = user.username or ""
+            record.first_name = user.first_name or ""
+            record.last_name = user.last_name or ""
+            record.last_seen_at = datetime.utcnow()
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+    await show_home(message)
+
+@dp.message(Command("myid", "id"))
+async def show_telegram_id(message: Message, state: FSMContext):
+    await state.clear()
+    user = message.from_user
+    username = f"@{user.username}" if user.username else "username mavjud emas"
     await message.answer(
-        "Assalomu alaykum! Tel Torg boshqaruv botiga xush kelibsiz.\n"
-        "Kerakli bo‘limni tanlang. Barcha kiritilgan ma’lumotlar umumiy bazaga saqlanadi.",
-        reply_markup=MENU
+        "🆔 Telegram ID ma’lumotingiz:\n\n"
+        f"ID: <code>{user.id}</code>\n"
+        f"Username: {username}\n\n"
+        "Ushbu ID raqamini TelTorg adminiga yuboring. "
+        "Admin uni hamkor profilingizga biriktiradi.",
+        parse_mode="HTML"
     )
 
 @dp.message(Command("menu"))
@@ -496,28 +529,28 @@ async def movement_quantity(message: Message, state: FSMContext):
 async def movement_price(message: Message, state: FSMContext):
     try:
         price=Decimal((message.text or "0").replace(",","."))
-        if price<0: raise ValueError()
+        if not price.is_finite() or price<0: raise ValueError()
     except: await message.answer("Narxni raqamda kiriting."); return
     await state.update_data(price=str(price))
     await state.set_state(MovementForm.currency)
-    await message.answer("Valyutani tanlang: UZS yoki USD")
+    await message.answer("Valyutani tanlang: UZS, USD yoki RUB")
 
 @dp.message(MovementForm.currency)
 async def movement_currency(message: Message, state: FSMContext):
     currency=(message.text or "").upper().strip()
-    if currency not in ("UZS","USD"): await message.answer("Faqat UZS yoki USD kiriting."); return
+    if currency not in ("UZS","USD","RUB"): await message.answer("UZS, USD yoki RUB kiriting."); return
     await state.update_data(currency=currency)
     db = SessionLocal()
     try:
         partners = db.query(Partner).order_by(Partner.name).all()
-        partner_text = "\\n".join(
+        partner_text = "\n".join(
             f"{p.id}. {p.name}" for p in partners[:50]
         ) or "Hozircha hamkorlar yo‘q."
     finally:
         db.close()
     await state.set_state(MovementForm.partner)
     await message.answer(
-        "Hamkor ID raqamini tanlang yoki - yuboring (hamkor tanlanmasa):\\n" + partner_text
+        "Hamkor ID raqamini tanlang yoki - yuboring (hamkor tanlanmasa):\n" + partner_text
     )
 
 @dp.message(MovementForm.partner)
@@ -560,27 +593,38 @@ async def movement_note(message: Message, state: FSMContext):
         )
         db.commit()
 
-        # Hamkorga faqat kirim saqlanganda xabar yuboramiz.
-        if data["kind"] == "IN" and data.get("partner_id") is not None:
+        if data.get("partner_id") is not None:
             partner = db.get(Partner, data["partner_id"])
             product = db.get(Product, data["product_id"])
             warehouse = db.get(Warehouse, data["warehouse_id"])
-
             if partner and partner.telegram_chat_id.strip():
                 partner_chat_id = partner.telegram_chat_id.strip()
                 created_at = obj.created_at or datetime.utcnow()
+                direction = "KIRIM" if data["kind"] == "IN" else "CHIQIM"
                 notification_text = (
-                    "📦 Yangi mahsulot kirim qilindi!\\n\\n"
-                    f"Hamkor: {partner.name}\\n"
-                    f"Mahsulot: {product.name if product else '-'}\\n"
-                    f"Miqdori: {obj.quantity} {product.unit if product else ''}\\n"
-                    f"Birlik narxi: {obj.unit_price} {obj.currency}\\n"
-                    f"Ombor: {warehouse.name if warehouse else '-'}\\n"
-                    f"Sana: {created_at.strftime('%d.%m.%Y %H:%M')}"
+                    f"<b>📦 MAHSULOT {direction} QILINDI</b>\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    f"🤝 <b>Hamkor:</b> {partner.name}\n"
+                    f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\n"
+                    f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\n"
+                    f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\n"
+                    f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\n"
+                    f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}\n"
+                    f"🕒 <b>Vaqt:</b> {created_at.strftime('%H:%M')}"
                 )
 
+        saved_product = db.get(Product, data["product_id"])
+        saved_warehouse = db.get(Warehouse, data["warehouse_id"])
+        saved_partner = db.get(Partner, data["partner_id"]) if data.get("partner_id") else None
         await message.answer(
-            "✅ " + ("Kirim" if data["kind"] == "IN" else "Chiqim") + " saqlandi.",
+            "✅ <b>" + ("KIRIM" if data["kind"] == "IN" else "CHIQIM") + " SAQLANDI</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"📱 Mahsulot: {saved_product.name if saved_product else '-'}\n"
+            f"📊 Miqdor: {obj.quantity} {saved_product.unit if saved_product else ''}\n"
+            f"💰 Narx: {obj.unit_price:,.2f} {obj.currency}\n"
+            f"🤝 Hamkor: {saved_partner.name if saved_partner else '-'}\n"
+            f"🏬 Ombor: {saved_warehouse.name if saved_warehouse else '-'}",
+            parse_mode="HTML",
             reply_markup=MENU
         )
 
@@ -588,7 +632,7 @@ async def movement_note(message: Message, state: FSMContext):
             try:
                 if bot is None:
                     raise RuntimeError("Bot ishga tushmagan")
-                await bot.send_message(chat_id=partner_chat_id, text=notification_text)
+                await bot.send_message(chat_id=partner_chat_id, text=notification_text, parse_mode="HTML")
                 await message.answer("📨 Hamkorga Telegram xabari yuborildi.")
             except Exception as notify_error:
                 await message.answer(
@@ -607,6 +651,85 @@ async def movement_note(message: Message, state: FSMContext):
     finally:
         db.close()
         await state.clear()
+
+# PARTNER PERSONAL PANEL HANDLERS
+@dp.message(F.text == "📥 Mening kirimlarim")
+async def partner_my_movements(message: Message):
+    db = SessionLocal()
+    try:
+        partner = db.query(Partner).filter(Partner.telegram_chat_id == str(message.from_user.id)).first()
+        if not partner:
+            await message.answer("Hamkor profilingiz topilmadi.")
+            return
+        rows = db.query(StockMovement).filter_by(partner_id=partner.id).order_by(StockMovement.created_at.desc()).limit(30).all()
+        lines = ["📥 <b>SIZNING KIRIM-CHIQIMLARINGIZ</b>", ""]
+        for m in rows:
+            label = "📥 Kirim" if m.movement_type == "IN" else ("📤 Chiqim" if m.movement_type == "OUT" else m.movement_type)
+            lines.append(f"{label} — <b>{m.product.name}</b>\n📊 {m.quantity} {m.product.unit} | 💰 {m.unit_price:,.2f} {m.currency}\n🏬 {m.warehouse.name} | 🗓 {m.created_at.strftime('%d.%m.%Y %H:%M')}\n")
+        await message.answer("\n".join(lines)[:3900] if rows else "Sizga tegishli kirim yoki chiqimlar hali mavjud emas.", parse_mode="HTML", reply_markup=PARTNER_HOME)
+    finally:
+        db.close()
+
+@dp.message(F.text == "💳 Mening to‘lovlarim")
+async def partner_my_payments(message: Message):
+    db = SessionLocal()
+    try:
+        partner = db.query(Partner).filter(Partner.telegram_chat_id == str(message.from_user.id)).first()
+        if not partner:
+            await message.answer("Hamkor profilingiz topilmadi.")
+            return
+        rows = db.query(Payment).filter_by(partner_id=partner.id).order_by(Payment.created_at.desc()).limit(30).all()
+        lines = ["💳 <b>SIZNING TO‘LOVLARINGIZ</b>", ""]
+        for p in rows:
+            direction = "Hamkorga berildi" if p.direction == "TO_PARTNER" else "Hamkordan olindi"
+            lines.append(f"• {direction}: <b>{p.amount:,.2f} {p.currency}</b>\n🗓 {p.created_at.strftime('%d.%m.%Y %H:%M')}\nIzoh: {p.note or '-'}\n")
+        await message.answer("\n".join(lines)[:3900] if rows else "Sizda hozircha to‘lovlar mavjud emas.", parse_mode="HTML", reply_markup=PARTNER_HOME)
+    finally:
+        db.close()
+
+@dp.message(F.text == "📊 Mening qarzdorligim")
+async def partner_my_balance(message: Message):
+    db = SessionLocal()
+    try:
+        partner = db.query(Partner).filter(Partner.telegram_chat_id == str(message.from_user.id)).first()
+        if not partner:
+            await message.answer("Hamkor profilingiz topilmadi.")
+            return
+        balances = {"UZS": Decimal("0"), "USD": Decimal("0"), "RUB": Decimal("0")}
+        for m in db.query(StockMovement).filter_by(partner_id=partner.id).all():
+            if m.currency in balances and m.movement_type in ("IN", "OUT"):
+                value = m.quantity * m.unit_price
+                balances[m.currency] += value if m.movement_type == "IN" else -value
+        for p in db.query(Payment).filter_by(partner_id=partner.id).all():
+            if p.currency in balances:
+                balances[p.currency] += -p.amount if p.direction == "TO_PARTNER" else p.amount
+        lines = ["📊 <b>SIZNING HISOB-KITOBINGIZ</b>", ""]
+        lines += [f"💰 {code}: <b>{amount:,.2f}</b>" for code, amount in balances.items()]
+        lines.append("\n<i>Musbat summa — TelTorg sizga qarzdor; manfiy summa — siz TelTorg’ga qarzdorsiz.</i>")
+        await message.answer("\n".join(lines), parse_mode="HTML", reply_markup=PARTNER_HOME)
+    finally:
+        db.close()
+
+@dp.message(F.text == "📦 Mening mahsulotlarim")
+async def partner_my_products(message: Message):
+    db = SessionLocal()
+    try:
+        partner = db.query(Partner).filter(Partner.telegram_chat_id == str(message.from_user.id)).first()
+        if not partner:
+            await message.answer("Hamkor profilingiz topilmadi.")
+            return
+        rows = db.query(StockMovement).filter(StockMovement.partner_id == partner.id, StockMovement.movement_type.in_(("IN", "OUT"))).all()
+        totals = {}
+        for m in rows:
+            key = (m.product.name, m.warehouse.name, m.product.unit)
+            totals[key] = totals.get(key, Decimal("0")) + (m.quantity if m.movement_type == "IN" else -m.quantity)
+        lines = ["📦 <b>SIZNING MAHSULOTLARINGIZ</b>", ""]
+        for (name, warehouse, unit), qty in totals.items():
+            if qty:
+                lines.append(f"• <b>{name}</b>\n🏬 {warehouse}: {qty} {unit}\n")
+        await message.answer("\n".join(lines)[:3900] if len(lines) > 2 else "Hozircha sizga tegishli mahsulot qoldig‘i yo‘q.", parse_mode="HTML", reply_markup=PARTNER_HOME)
+    finally:
+        db.close()
 
 # PAYMENTS
 @dp.message(F.text == "💳 To‘lovlar")
@@ -643,12 +766,12 @@ async def payment_amount(message:Message,state:FSMContext):
     try: amount=parse_positive(message.text,"Summa")
     except ValueError as e: await message.answer(str(e)); return
     await state.update_data(amount=str(amount)); await state.set_state(PaymentForm.currency)
-    await message.answer("Valyuta: UZS yoki USD")
+    await message.answer("Valyuta: UZS, USD yoki RUB")
 
 @dp.message(PaymentForm.currency)
 async def payment_currency(message:Message,state:FSMContext):
     c=(message.text or "").upper().strip()
-    if c not in ("UZS","USD"): await message.answer("UZS yoki USD kiriting."); return
+    if c not in ("UZS","USD","RUB"): await message.answer("UZS, USD yoki RUB kiriting."); return
     await state.update_data(currency=c); await state.set_state(PaymentForm.note)
     await message.answer("Izoh yoki - :")
 
@@ -743,9 +866,11 @@ async def report(message:Message):
         pcount=db.query(Product).count(); wcount=db.query(Warehouse).count(); hcount=db.query(Partner).count()
         ins=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="IN").scalar() or 0
         outs=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="OUT").scalar() or 0
-        balances={"USD":Decimal("0"),"UZS":Decimal("0")}
-        for m in db.query(StockMovement).filter_by(movement_type="IN").all():
-            balances[m.currency]+=m.quantity*m.unit_price
+        balances={"USD":Decimal("0"),"UZS":Decimal("0"),"RUB":Decimal("0")}
+        for m in db.query(StockMovement).filter(StockMovement.movement_type.in_(("IN","OUT"))).all():
+            if m.currency in balances:
+                value=m.quantity*m.unit_price
+                balances[m.currency]+=value if m.movement_type=="IN" else -value
         for pay in db.query(Payment).all():
             if pay.direction=="TO_PARTNER": balances[pay.currency]-=pay.amount
             else: balances[pay.currency]+=pay.amount
@@ -762,15 +887,54 @@ async def report(message:Message):
 async def web_panel(message:Message):
     await message.answer("🌐 Web panel: https://tel-torg-production.up.railway.app")
 
+@dp.message(F.text == "👥 Botdagi foydalanuvchilar")
+async def bot_users_list(message: Message):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu bo‘lim faqat admin uchun.")
+        return
+    db = SessionLocal()
+    try:
+        total = db.query(BotUser).count()
+        rows = db.query(BotUser).order_by(BotUser.last_seen_at.desc()).limit(50).all()
+        if not rows:
+            await message.answer("Hozircha botda /start bosgan foydalanuvchilar yo‘q.")
+            return
+        lines = [f"👥 BOTDAGI FOYDALANUVCHILAR | Jami: {total}", ""]
+        for u in rows:
+            username = f"@{u.username}" if u.username else "username yo‘q"
+            name = " ".join(x for x in [u.first_name, u.last_name] if x) or "Ism yo‘q"
+            partner = db.query(Partner).filter(
+                Partner.telegram_chat_id == str(u.telegram_id)
+            ).first()
+            status = f"✅ Hamkor: {partner.name}" if partner else "⏳ Hamkorga biriktirilmagan"
+            lines.append(
+                f"👤 {name} ({username})\n"
+                f"🆔 ID: <code>{u.telegram_id}</code>\n"
+                f"{status}\n"
+                f"🕒 Oxirgi faollik: {u.last_seen_at.strftime('%d.%m.%Y %H:%M')}\n"
+            )
+        # Telegram xabar limiti 4096 belgi; ro‘yxatni bo‘lib yuboramiz.
+        output = "\n".join(lines)
+        for start in range(0, len(output), 3800):
+            await message.answer(output[start:start + 3800], parse_mode="HTML")
+    finally:
+        db.close()
+
 @dp.message()
 async def fallback(message:Message):
-    await message.answer("Kerakli bo‘limni menyudan tanlang yoki /menu buyrug‘ini yuboring.",reply_markup=MENU)
+    if is_admin_user(message.from_user.id):
+        await message.answer("Kerakli bo‘limni menyudan tanlang yoki /menu buyrug‘ini yuboring.", reply_markup=MENU)
+    elif find_partner_by_chat_id(message.from_user.id):
+        await message.answer("Kerakli bo‘limni shaxsiy hamkor menyusidan tanlang.", reply_markup=PARTNER_HOME)
+    else:
+        await message.answer("Kirishga ruxsat yo‘q. Admin bilan bog‘laning.")
 
 
 async def main():
     global bot
     if not settings.telegram_bot_token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN kiritilmagan")
+    Base.metadata.create_all(bind=engine)
     bot = Bot(token=settings.telegram_bot_token)
     try:
         await dp.start_polling(bot)
