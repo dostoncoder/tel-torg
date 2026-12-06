@@ -31,6 +31,10 @@ class PartnerForm(StatesGroup):
     phone = State()
     chat_id = State()
 
+class PartnerDeleteForm(StatesGroup):
+    partner_id = State()
+    confirm = State()
+
 class SearchForm(StatesGroup):
     query = State()
 
@@ -81,7 +85,8 @@ WAREHOUSE_MENU = kb([
 ])
 PARTNER_MENU = kb([
     ["➕ Hamkor qo‘shish", "📋 Hamkorlar ro‘yxati"],
-    ["🔎 Hamkor qidirish", "⬅️ Bosh menyu"],
+    ["🔎 Hamkor qidirish", "🗑 Hamkor o‘chirish"],
+    ["⬅️ Bosh menyu"],
 ])
 CANCEL = kb([["❌ Bekor qilish"], ["⬅️ Bosh menyu"]])
 PARTNER_HOME = kb([
@@ -464,6 +469,86 @@ async def partner_list(message: Message):
         await message.answer("🤝 HAMKORLAR\n\n" + ("\n\n".join(f"#{x.id} {x.name}\nTel: {x.phone or '-'}" for x in rows) if rows else "Hamkorlar yo‘q."))
     finally:
         db.close()
+
+@dp.message(F.text == "🗑 Hamkor o‘chirish")
+async def partner_delete_start(message: Message, state: FSMContext):
+    await state.clear()
+    db = SessionLocal()
+    try:
+        rows = db.query(Partner).order_by(Partner.name).all()
+        if not rows:
+            await message.answer("O‘chirish uchun hamkor mavjud emas.", reply_markup=PARTNER_MENU)
+            return
+        listing = "\n".join(f"{p.id}. {p.name} — {p.phone or 'tel yo‘q'}" for p in rows[:50])
+        await state.set_state(PartnerDeleteForm.partner_id)
+        await message.answer(
+            "🗑 <b>HAMKORNI O‘CHIRISH</b>\n\n"
+            "O‘chirmoqchi bo‘lgan hamkorning ID raqamini yuboring:\n" + listing,
+            parse_mode="HTML", reply_markup=CANCEL
+        )
+    finally:
+        db.close()
+
+@dp.message(PartnerDeleteForm.partner_id)
+async def partner_delete_choose(message: Message, state: FSMContext):
+    try:
+        partner_id = int((message.text or "").strip())
+    except ValueError:
+        await message.answer("Iltimos, hamkorning raqamli ID sini yuboring.")
+        return
+    db = SessionLocal()
+    try:
+        partner = db.get(Partner, partner_id)
+        if not partner:
+            await message.answer("Bunday ID bilan hamkor topilmadi. Qayta kiriting:")
+            return
+        await state.update_data(partner_id=partner.id, partner_name=partner.name)
+        await state.set_state(PartnerDeleteForm.confirm)
+        await message.answer(
+            f"⚠️ <b>{partner.name}</b> hamkorini o‘chirishni tasdiqlaysizmi?\n"
+            "Tasdiqlash uchun HA, bekor qilish uchun YO‘Q deb yozing.",
+            parse_mode="HTML", reply_markup=CANCEL
+        )
+    finally:
+        db.close()
+
+@dp.message(PartnerDeleteForm.confirm)
+async def partner_delete_confirm(message: Message, state: FSMContext):
+    answer = (message.text or "").strip().upper()
+    if answer not in ("HA", "YO‘Q", "YO'Q", "YOQ"):
+        await message.answer("HA yoki YO‘Q deb javob bering.")
+        return
+    if answer != "HA":
+        await state.clear()
+        await message.answer("O‘chirish bekor qilindi.", reply_markup=PARTNER_MENU)
+        return
+    data = await state.get_data()
+    db = SessionLocal()
+    try:
+        partner = db.get(Partner, data["partner_id"])
+        if not partner:
+            await message.answer("Hamkor topilmadi yoki avval o‘chirilgan.", reply_markup=PARTNER_MENU)
+            return
+        has_movements = db.query(StockMovement.id).filter_by(partner_id=partner.id).first()
+        has_payments = db.query(Payment.id).filter_by(partner_id=partner.id).first()
+        has_account = db.query(PartnerAccount.id).filter_by(partner_id=partner.id).first()
+        if has_movements or has_payments or has_account:
+            await message.answer(
+                f"❗ <b>{partner.name}</b> hamkorida kirim-chiqim, to‘lov yoki kabinet tarixi mavjud. "
+                "Tarixiy ma’lumotlar yo‘qolmasligi uchun uni o‘chirmadim.",
+                parse_mode="HTML", reply_markup=PARTNER_MENU
+            )
+            return
+        db.delete(partner)
+        audit(db, "partner_deleted", f"id={partner.id}; name={partner.name}")
+        db.commit()
+        await message.answer(f"✅ {data['partner_name']} hamkor o‘chirildi.", reply_markup=PARTNER_MENU)
+    except Exception as e:
+        db.rollback()
+        await message.answer(f"O‘chirishda xatolik: {e}", reply_markup=PARTNER_MENU)
+    finally:
+        db.close()
+        await state.clear()
 
 @dp.message(F.text == "🔎 Hamkor qidirish")
 async def partner_search_start(message: Message, state: FSMContext):
