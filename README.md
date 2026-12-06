@@ -1,61 +1,48 @@
 # Tel Torg — ombor va moliya boshqaruv tizimi
 
-Boshlang‘ich MVP:
-- FastAPI web panel
-- PostgreSQL + SQLAlchemy
-- Telegram bot (Aiogram 3)
-- Ko‘p ombor, mahsulot, hamkor
-- Kirim/chiqim va omborlararo ko‘chirish
-- Hamkor balansi va to‘lovlar
-- Har bir operatsiya tarixi
+FastAPI web panel, PostgreSQL/SQLAlchemy va Aiogram 3 Telegram bot.
 
-## 1. Ishga tushirish
+## Imkoniyatlar
+- Ko‘p ombor, mahsulot va hamkorlarni boshqarish
+- Kirim, chiqim va omborlararo ko‘chirish
+- Ombor qoldiqlari
+- Hamkor balansi va to‘lovlar (UZS, USD, RUB)
+- Telegram admin va hamkor panellari
+- Operatsiyalar auditi
 
-1. Python 3.11+ va Docker Desktop o‘rnating.
-2. `.env.example` faylidan `.env` nusxa yarating.
-3. `.env` ichida `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` ni o‘zgartiring.
-4. PostgreSQL'ni ishga tushiring:
+## Lokal ishga tushirish
+1. Python 3.11+ va Docker o‘rnating.
+2. `.env.example` faylidan `.env` nusxa oling. Lokal muhit uchun `ENVIRONMENT=development` qo‘ying va PostgreSQL ma’lumotlarini moslang.
+3. PostgreSQL: `docker compose up -d db`
+4. Kutubxonalar: `pip install -r requirements.txt`
+5. Web: `uvicorn app.main:app --reload`
+6. Bot (alohida terminal): `python -m app.telegram_bot`
 
-```bash
-docker compose up -d db
-```
+## Railway deploy
+GitHub repo: `dostoncoder/tel-torg`.
 
-5. Virtual muhit va kutubxonalar:
+1. PostgreSQL xizmatini yarating va uning private/internal URL qiymatini `DATABASE_URL` sifatida ikkala servisga ham ulang.
+2. **Web** servisi start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+3. **Bot** servisi start command: `python -m app.telegram_bot`
+4. Ikkala servisga quyidagi o‘zgaruvchilarni kiriting:
+   - `DATABASE_URL` — PostgreSQL ulanish manzili
+   - `ENVIRONMENT=production`
+   - `SECRET_KEY` — kamida 32 belgili tasodifiy maxfiy qiymat
+   - `ADMIN_USERNAME` va `ADMIN_PASSWORD` — kuchli admin login/paroli
+   - `TELEGRAM_BOT_TOKEN` — BotFather tokeni (bot servisida)
+   - `ADMIN_TELEGRAM_IDS` — admin Telegram ID raqamlari, vergul bilan ajratiladi (masalan: `12345,67890`)
+   - `WEB_APP_URL` — Railway web domeni (bot servisida)
+5. Web servis uchun public domain yarating. Health tekshiruvi: `/health`.
 
-```bash
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+`Procfile` web va worker jarayonlarini ko‘rsatadi; Railway'da baribir Web va Bot uchun alohida servis yaratib, tegishli start commandni tanlang.
 
-6. Ilovani ishga tushiring:
+## Xavfsizlik va ma’lumotlar
+- Production rejimida ilova kuchli `SECRET_KEY`, admin paroli va PostgreSQL talab qiladi.
+- Token va parollarni GitHub'ga yozmang; faqat Railway Variables/Secrets'da saqlang.
+- HTTPS production cookie uchun yoqiladi.
+- Productionga chiqarishdan oldin backup/restore, ruxsatlar va moliyaviy hisob-kitoblarni real ma’lumotlarda sinang.
+- Hozirgi MVP FIFO tannarx, qaytarishlar, chegirmalar va to‘liq migratsiya tizimini qamramaydi.
+- Jadval yaratish hozircha SQLAlchemy `create_all` orqali bajariladi; mavjud bazaga keyingi sxema o‘zgarishlarini kiritish uchun migratsiya qo‘shish zarur.
 
-```bash
-uvicorn app.main:app --reload
-```
-
-7. Brauzerda http://127.0.0.1:8000 ni oching.
-
-## 2. Telegram bot
-
-BotFather orqali bot oching. Tokenni `.env` dagi `TELEGRAM_BOT_TOKEN` ga kiriting.
-So‘ng alohida terminalda:
-
-```bash
-python -m app.telegram_bot
-```
-
-Hamkor Telegram xabarlarini olishi uchun botni avval o‘zi `/start` qilishi kerak.
-Hamkor kartasida uning Telegram chat ID raqamini saqlash kerak.
-
-## 3. Muhim eslatmalar
-
-- Bu MVP — real savdoga chiqarishdan oldin test qilish, HTTPS, kuchli parollar,
-  avtomatik backup, audit va ruxsatlar tekshiruvi zarur.
-- Demo administrator login/parolini `.env` da o‘zgartirmasdan ishlatmang.
-- Valyutalar alohida hisoblanadi; USD va UZS o‘zaro avtomatik qo‘shilmaydi.
-- Foyda hisoboti hozircha sodda kirim/chiqim qiymatlari asosida; to‘liq tannarx,
-  qaytarishlar, chegirmalar va FIFO keyingi bosqichda qo‘shiladi.
+## Health
+`GET /health` -> `{"status":"ok","service":"tel-torg-web"}`.
