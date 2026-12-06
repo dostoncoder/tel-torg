@@ -208,11 +208,7 @@ async def ask_choice(message, title, rows):
 @dp.message(CommandStart())
 async def start(message: Message, state: FSMContext):
     await state.clear()
-    await message.answer(
-        "Assalomu alaykum! Tel Torg boshqaruv botiga xush kelibsiz.\n"
-        "Kerakli bo‘limni tanlang. Barcha kiritilgan ma’lumotlar umumiy bazaga saqlanadi.",
-        reply_markup=MENU
-    )
+    await show_home(message)
 
 @dp.message(Command("menu"))
 @dp.message(F.text == "⬅️ Bosh menyu")
@@ -497,16 +493,16 @@ async def movement_quantity(message: Message, state: FSMContext):
 async def movement_price(message: Message, state: FSMContext):
     try:
         price=Decimal((message.text or "0").replace(",","."))
-        if price<0: raise ValueError()
+        if not price.is_finite() or price<0: raise ValueError()
     except: await message.answer("Narxni raqamda kiriting."); return
     await state.update_data(price=str(price))
     await state.set_state(MovementForm.currency)
-    await message.answer("Valyutani tanlang: UZS yoki USD")
+    await message.answer("Valyutani tanlang: UZS, USD yoki RUB")
 
 @dp.message(MovementForm.currency)
 async def movement_currency(message: Message, state: FSMContext):
     currency=(message.text or "").upper().strip()
-    if currency not in ("UZS","USD"): await message.answer("Faqat UZS yoki USD kiriting."); return
+    if currency not in ("UZS","USD","RUB"): await message.answer("UZS, USD yoki RUB kiriting."); return
     await state.update_data(currency=currency)
     db = SessionLocal()
     try:
@@ -644,12 +640,12 @@ async def payment_amount(message:Message,state:FSMContext):
     try: amount=parse_positive(message.text,"Summa")
     except ValueError as e: await message.answer(str(e)); return
     await state.update_data(amount=str(amount)); await state.set_state(PaymentForm.currency)
-    await message.answer("Valyuta: UZS yoki USD")
+    await message.answer("Valyuta: UZS, USD yoki RUB")
 
 @dp.message(PaymentForm.currency)
 async def payment_currency(message:Message,state:FSMContext):
     c=(message.text or "").upper().strip()
-    if c not in ("UZS","USD"): await message.answer("UZS yoki USD kiriting."); return
+    if c not in ("UZS","USD","RUB"): await message.answer("UZS, USD yoki RUB kiriting."); return
     await state.update_data(currency=c); await state.set_state(PaymentForm.note)
     await message.answer("Izoh yoki - :")
 
@@ -744,9 +740,11 @@ async def report(message:Message):
         pcount=db.query(Product).count(); wcount=db.query(Warehouse).count(); hcount=db.query(Partner).count()
         ins=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="IN").scalar() or 0
         outs=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="OUT").scalar() or 0
-        balances={"USD":Decimal("0"),"UZS":Decimal("0")}
-        for m in db.query(StockMovement).filter_by(movement_type="IN").all():
-            balances[m.currency]+=m.quantity*m.unit_price
+        balances={"USD":Decimal("0"),"UZS":Decimal("0"),"RUB":Decimal("0")}
+        for m in db.query(StockMovement).filter(StockMovement.movement_type.in_(("IN","OUT"))).all():
+            if m.currency in balances:
+                value=m.quantity*m.unit_price
+                balances[m.currency]+=value if m.movement_type=="IN" else -value
         for pay in db.query(Payment).all():
             if pay.direction=="TO_PARTNER": balances[pay.currency]-=pay.amount
             else: balances[pay.currency]+=pay.amount
