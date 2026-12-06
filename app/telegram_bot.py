@@ -14,7 +14,6 @@ from sqlalchemy import func, or_
 from .config import settings
 from .db import SessionLocal, Base, engine
 from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog, BotUser
-from .sms import send_sms
 
 
 class ProductForm(StatesGroup):
@@ -147,9 +146,12 @@ class AccessControlMiddleware(BaseMiddleware):
             allowed = {
                 "📥 Mening kirimlarim", "💳 Mening to‘lovlarim",
                 "📊 Mening qarzdorligim", "📦 Mening mahsulotlarim",
-                "⬅️ Bosh menyu", "/menu", "/start", "/myid", "/id"
+                "⬅️ Bosh menyu", "/menu", "/start", "/myid", "/id", "❌ Bekor qilish"
             }
             if text in allowed:
+                state = data.get("state")
+                if state and text in {"📥 Mening kirimlarim", "💳 Mening to‘lovlarim", "📊 Mening qarzdorligim", "📦 Mening mahsulotlarim", "⬅️ Bosh menyu", "/menu", "/start"}:
+                    await state.clear()
                 return await handler(event, data)
 
             state = data.get("state")
@@ -256,7 +258,7 @@ async def main_menu(message: Message, state: FSMContext):
 @dp.message(F.text == "❌ Bekor qilish")
 async def cancel(message: Message, state: FSMContext):
     await state.clear()
-    await message.answer("Amaliyot bekor qilindi.", reply_markup=MENU)
+    await message.answer("Amaliyot bekor qilindi.", reply_markup=PARTNER_HOME if find_partner_by_chat_id(message.from_user.id) else MENU)
 
 # PRODUCTS
 @dp.message(F.text == "📦 Mahsulotlar")
@@ -627,21 +629,6 @@ async def movement_note(message: Message, state: FSMContext):
         )
 
         if partner:
-            sms_message = (
-                f"TelTorg: Sizdan {product.name if product else 'mahsulot'} "
-                f"{'kirim' if data['kind'] == 'IN' else 'chiqim'} qilindi. "
-                f"Miqdor: {obj.quantity} {product.unit if product else ''}. "
-                f"Ombor: {warehouse.name if warehouse else '-'}. "
-                f"Sana: {(obj.created_at or datetime.utcnow()).strftime('%d.%m.%Y %H:%M')}."
-            )
-            if partner.phone:
-                try:
-                    await send_sms(partner.phone, sms_message)
-                    await message.answer("📩 Hamkorga oddiy SMS yuborildi.")
-                except Exception as sms_error:
-                    await message.answer(f"⚠️ Kirim/chiqim saqlandi, ammo SMS yuborilmadi: {sms_error}")
-            else:
-                await message.answer("⚠️ Hamkor telefon raqami kiritilmagan — SMS yuborilmadi.")
             if notification_text and partner_chat_id and bot is not None:
                 try:
                     await bot.send_message(chat_id=partner_chat_id, text=notification_text, parse_mode="HTML")
