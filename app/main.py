@@ -76,14 +76,14 @@ def send_partner_telegram(partner, movement):
         return False
     direction = "KIRIM" if movement.movement_type == "IN" else "CHIQIM"
     message = (
-        f"<b>📦 MAHSULOT {direction} QILINDI</b>\\n"
-        "━━━━━━━━━━━━━━━━━━\\n"
-        f"🤝 <b>Hamkor:</b> {partner.name}\\n"
-        f"📱 <b>Mahsulot:</b> {movement.product.name}\\n"
-        f"📊 <b>Miqdori:</b> {movement.quantity} {movement.product.unit}\\n"
-        f"💰 <b>Birlik narxi:</b> {movement.unit_price:,.2f} {movement.currency}\\n"
-        f"🏬 <b>Ombor:</b> {movement.warehouse.name}\\n"
-        f"📅 <b>Sana:</b> {movement.created_at.strftime('%d.%m.%Y')}\\n"
+        f"<b>📦 MAHSULOT {direction} QILINDI</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🤝 <b>Hamkor:</b> {partner.name}\n"
+        f"📱 <b>Mahsulot:</b> {movement.product.name}\n"
+        f"📊 <b>Miqdori:</b> {movement.quantity} {movement.product.unit}\n"
+        f"💰 <b>Birlik narxi:</b> {movement.unit_price:,.2f} {movement.currency}\n"
+        f"🏬 <b>Ombor:</b> {movement.warehouse.name}\n"
+        f"📅 <b>Sana:</b> {movement.created_at.strftime('%d.%m.%Y')}\n"
         f"🕒 <b>Vaqt:</b> {movement.created_at.strftime('%H:%M')}"
     )
     return telegram_send(partner.telegram_chat_id, message)
@@ -276,11 +276,11 @@ def add_movement(request: Request, product_id: int = Form(...), warehouse_id: in
                 send_partner_telegram(partner, movement)
         direction_label = "KIRIM" if movement_type == "IN" else "CHIQIM"
         notify_admins_telegram(
-            f"<b>📦 MAHSULOT {direction_label} QILINDI</b>\\n"
-            f"Mahsulot: {movement.product.name}\\n"
-            f"Miqdor: {movement.quantity} {movement.product.unit}\\n"
-            f"Hamkor: {db.get(Partner, p_id).name if p_id and db.get(Partner, p_id) else '-'}\\n"
-            f"Ombor: {movement.warehouse.name}\\n"
+            f"<b>📦 MAHSULOT {direction_label} QILINDI</b>\n"
+            f"Mahsulot: {movement.product.name}\n"
+            f"Miqdor: {movement.quantity} {movement.product.unit}\n"
+            f"Hamkor: {db.get(Partner, p_id).name if p_id and db.get(Partner, p_id) else '-'}\n"
+            f"Ombor: {movement.warehouse.name}\n"
             f"Vaqt: {movement.created_at.strftime('%d.%m.%Y %H:%M')}"
         )
     except Exception:
