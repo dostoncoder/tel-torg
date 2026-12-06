@@ -1,19 +1,27 @@
 {% extends "base.html" %}{% block content %}
-<header class="topbar"><div><p class="eyebrow">BOSHQARUV PANELI</p><h1>Xush kelibsiz!</h1><p class="muted">Tel Torg tizimining umumiy ko‘rinishi</p></div><span class="pill green">● Tizim faol</span></header>
-<section class="stats">
-<div class="stat"><span>Omborlar</span><b>{{ warehouses }}</b><small>ta ombor</small></div>
-<div class="stat"><span>Mahsulotlar</span><b>{{ products }}</b><small>ta turdagi mahsulot</small></div>
-<div class="stat"><span>Hamkorlar</span><b>{{ partners }}</b><small>ta hamkor</small></div>
-<div class="stat"><span>Oxirgi amaliyotlar</span><b>{{ movements|length }}</b><small>so‘nggi yozuvlar</small></div>
+<header class="dashboard-head">
+  <div><span class="eyebrow">TEL TORG / BOSHQARUV</span><h1>Boshqaruv paneli</h1><p class="muted">Biznesingiz holati va ombor jarayonlari bir joyda</p></div>
+  <span class="system-status"><i></i> Tizim faol</span>
+</header>
+<section class="stats dashboard-stats">
+  <article class="stat"><div class="stat-top"><span>Omborlar</span><span class="stat-icon">▣</span></div><b>{{ warehouses }}</b><small>Jami omborlar</small></article>
+  <article class="stat"><div class="stat-top"><span>Mahsulotlar</span><span class="stat-icon">▤</span></div><b>{{ products }}</b><small>Katalogdagi mahsulot turlari</small></article>
+  <article class="stat"><div class="stat-top"><span>Hamkorlar</span><span class="stat-icon">♙</span></div><b>{{ partners }}</b><small>Ro‘yxatdagi hamkorlar</small></article>
+  <article class="stat"><div class="stat-top"><span>Amaliyotlar</span><span class="stat-icon">⇅</span></div><b>{{ movements|length }}</b><small>Oxirgi yozuvlar</small></article>
 </section>
-<section class="panel"><div class="panelhead"><div><h2>Tezkor amallar</h2><p class="muted">Kerakli bo‘limni tanlang</p></div></div>
-<div class="quick">
-<a href="/movements"><strong>＋</strong><b>Kirim / chiqim</b><small>Mahsulot harakatini yozish</small></a>
-<a href="/products"><strong>▤</strong><b>Mahsulot qo‘shish</b><small>Katalogni boshqarish</small></a>
-<a href="/partners"><strong>♙</strong><b>Hamkor qo‘shish</b><small>Hamkor ma’lumotlari</small></a>
-<a href="/payments"><strong>＄</strong><b>To‘lov kiritish</b><small>Qarz hisob-kitobi</small></a>
-</div></section>
-<section class="panel"><h2>Oxirgi ombor amaliyotlari</h2>
-<div class="tablewrap"><table><tr><th>Sana</th><th>Mahsulot</th><th>Ombor</th><th>Tur</th><th>Miqdor</th></tr>
-{% for m in movements %}<tr><td>{{ m.created_at.strftime("%d.%m.%Y %H:%M") }}</td><td>{{ m.product.name }}</td><td>{{ m.warehouse.name }}</td><td>{{ "Kirim" if m.movement_type in ["IN","TRANSFER_IN"] else "Chiqim" }}</td><td>{{ m.quantity }} {{ m.product.unit }}</td></tr>{% else %}<tr><td colspan="5" class="empty">Hozircha amaliyot yo‘q.</td></tr>{% endfor %}</table></div></section>
+<section class="panel dashboard-actions">
+  <div class="panelhead"><div><h2>Tezkor amallar</h2><p class="muted">Ko‘p ishlatiladigan bo‘limlarga tez o‘ting</p></div></div>
+  <div class="quick">
+    <a href="/movements"><strong>＋</strong><b>Kirim / chiqim</b><small>Mahsulot harakatini rasmiylashtirish</small><span class="quick-arrow">↗</span></a>
+    <a href="/products"><strong>▤</strong><b>Mahsulotlar</b><small>Katalogni boshqarish</small><span class="quick-arrow">↗</span></a>
+    <a href="/partners"><strong>♙</strong><b>Hamkorlar</b><small>Hamkor qo‘shish va ko‘rish</small><span class="quick-arrow">↗</span></a>
+    <a href="/payments"><strong>＄</strong><b>To‘lovlar</b><small>Qarz va to‘lovlarni yuritish</small><span class="quick-arrow">↗</span></a>
+  </div>
+</section>
+<section class="panel dashboard-table">
+  <div class="panelhead"><div><h2>So‘nggi ombor amaliyotlari</h2><p class="muted">Tizimdagi oxirgi harakatlar</p></div><a class="text-link" href="/movements">Barchasi <span>→</span></a></div>
+  <div class="tablewrap"><table><thead><tr><th>Sana</th><th>Mahsulot</th><th>Ombor</th><th>Amaliyot</th><th>Miqdor</th></tr></thead><tbody>
+  {% for m in movements %}<tr><td>{{ m.created_at.strftime("%d.%m.%Y %H:%M") }}</td><td><b>{{ m.product.name }}</b></td><td>{{ m.warehouse.name }}</td><td><span class="movement-tag {{ 'in' if m.movement_type in ['IN','TRANSFER_IN'] else 'out' }}">{{ "Kirim" if m.movement_type in ["IN","TRANSFER_IN"] else "Chiqim" }}</span></td><td><b>{{ m.quantity }} {{ m.product.unit }}</b></td></tr>{% else %}<tr><td colspan="5" class="empty">Hozircha ombor amaliyotlari mavjud emas.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
 {% endblock %}
