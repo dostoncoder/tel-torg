@@ -12,7 +12,7 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from sqlalchemy import func, or_
 
 from .config import settings
-from .db import SessionLocal, Base, engine
+from .db import SessionLocal, Base, engine, migrate_telegram_id_column
 from .models import Product, Warehouse, Partner, StockMovement, Payment, AuditLog, BotUser
 
 
