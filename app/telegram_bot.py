@@ -235,6 +235,40 @@ def audit(db, action, details):
     db.add(AuditLog(action=action, details=details))
 
 
+def partner_balances(db, partner_id=None):
+    """Signed balances: positive = TelTorg owes partner; negative = partner owes TelTorg."""
+    balances = {"UZS": Decimal("0"), "USD": Decimal("0"), "RUB": Decimal("0")}
+    movements = db.query(StockMovement).filter(StockMovement.movement_type.in_(("IN", "OUT")))
+    payments = db.query(Payment)
+    if partner_id is not None:
+        movements = movements.filter(StockMovement.partner_id == partner_id)
+        payments = payments.filter(Payment.partner_id == partner_id)
+    for movement in movements.all():
+        if movement.currency in balances:
+            value = movement.quantity * movement.unit_price
+            balances[movement.currency] += value if movement.movement_type == "IN" else -value
+    for payment in payments.all():
+        if payment.currency in balances:
+            balances[payment.currency] += -payment.amount if payment.direction == "TO_PARTNER" else payment.amount
+    return balances
+
+
+async def send_long_message(message, text, **kwargs):
+    """Split long reports on line boundaries to respect Telegram's message limit."""
+    chunks, current = [], ""
+    for line in text.splitlines():
+        candidate = line if not current else current + "\n" + line
+        if len(candidate) > 3800 and current:
+            chunks.append(current)
+            current = line
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    for chunk in chunks:
+        await message.answer(chunk, **kwargs)
+
+
 async def ask_choice(message, title, rows):
     if not rows:
         await message.answer("Avval ushbu bo‘limga ma’lumot kiriting.")
@@ -365,13 +399,13 @@ async def product_note(message: Message, state: FSMContext):
 async def product_list(message: Message):
     db = SessionLocal()
     try:
-        rows = db.query(Product).order_by(Product.name).limit(50).all()
+        rows = db.query(Product).order_by(Product.name).all()
         if not rows:
             await message.answer("Mahsulotlar hali kiritilmagan.")
         else:
             txt = "📋 MAHSULOTLAR\n\n" + "\n\n".join(
                 f"#{p.id} | {p.name}\nKod: {p.sku} | Birlik: {p.unit}" for p in rows)
-            await message.answer(txt[:4000])
+            await send_long_message(message, txt)
     finally:
         db.close()
 
@@ -444,7 +478,13 @@ async def warehouse_list(message: Message):
     db = SessionLocal()
     try:
         rows = db.query(Warehouse).order_by(Warehouse.name).all()
-        await message.answer("🏬 OMBORLAR\n\n" + ("\n".join(f"#{x.id} {x.name} — {x.location or '-'}" for x in rows) if rows else "Omborlar yo‘q."))
+        await send_long_message(
+            message,
+            "🏬 OMBORLAR\n\n" + (
+                "\n".join(f"#{x.id} {x.name} — {x.location or '-'}" for x in rows)
+                if rows else "Omborlar yo‘q."
+            )
+        )
     finally:
         db.close()
 
@@ -475,8 +515,17 @@ async def partner_phone(message: Message, state: FSMContext):
 async def partner_chat_id(message: Message, state: FSMContext):
     data = await state.get_data()
     chat_id = "" if (message.text or "").strip()=="-" else (message.text or "").strip()
+    if not data.get("name", "").strip():
+        await message.answer("Hamkor nomi bo‘sh bo‘lmasin.")
+        return
+    if chat_id and not chat_id.lstrip("-").isdigit():
+        await message.answer("Telegram chat ID faqat raqamlardan iborat bo‘lsin yoki - yuboring.")
+        return
     db = SessionLocal()
     try:
+        if chat_id and db.query(Partner).filter(Partner.telegram_chat_id == chat_id).first():
+            await message.answer("Bu Telegram ID boshqa hamkorga biriktirilgan.", reply_markup=PARTNER_MENU)
+            return
         obj = Partner(name=data["name"], phone=data["phone"], telegram_chat_id=chat_id)
         db.add(obj)
         audit(db, "partner_created", data["name"])
@@ -530,8 +579,14 @@ async def set_partner_notification_group(message: Message):
 async def partner_list(message: Message):
     db = SessionLocal()
     try:
-        rows = db.query(Partner).order_by(Partner.name).limit(50).all()
-        await message.answer("🤝 HAMKORLAR\n\n" + ("\n\n".join(f"#{x.id} {x.name}\nTel: {x.phone or '-'}" for x in rows) if rows else "Hamkorlar yo‘q."))
+        rows = db.query(Partner).order_by(Partner.name).all()
+        await send_long_message(
+            message,
+            "🤝 HAMKORLAR\n\n" + (
+                "\n\n".join(f"#{x.id} {x.name}\nTel: {x.phone or '-'}" for x in rows)
+                if rows else "Hamkorlar yo‘q."
+            )
+        )
     finally:
         db.close()
 
@@ -779,6 +834,18 @@ async def movement_note(message: Message, state: FSMContext):
     notification_text = None
     partner_chat_id = None
     try:
+        # Lock the product row so concurrent OUT/transfer requests cannot overspend stock.
+        locked_product = db.query(Product).filter(
+            Product.id == data["product_id"]
+        ).with_for_update().first()
+        if not locked_product:
+            raise ValueError("Mahsulot topilmadi.")
+        if data["kind"] == "OUT":
+            available = stock_balance(db, data["product_id"], data["warehouse_id"])
+            if available < Decimal(data["quantity"]):
+                raise ValueError(
+                    f"Omborda yetarli qoldiq yo‘q. Mavjud: {available} {locked_product.unit}"
+                )
         obj = StockMovement(
             product_id=data["product_id"],
             warehouse_id=data["warehouse_id"],
@@ -887,14 +954,7 @@ async def partner_my_balance(message: Message):
         if not partner:
             await message.answer("Hamkor profilingiz topilmadi.")
             return
-        balances = {"UZS": Decimal("0"), "USD": Decimal("0"), "RUB": Decimal("0")}
-        for m in db.query(StockMovement).filter_by(partner_id=partner.id).all():
-            if m.currency in balances and m.movement_type in ("IN", "OUT"):
-                value = m.quantity * m.unit_price
-                balances[m.currency] += value if m.movement_type == "IN" else -value
-        for p in db.query(Payment).filter_by(partner_id=partner.id).all():
-            if p.currency in balances:
-                balances[p.currency] += -p.amount if p.direction == "TO_PARTNER" else p.amount
+        balances = partner_balances(db, partner.id)
         lines = ["📊 <b>SIZNING HISOB-KITOBINGIZ</b>", ""]
         lines += [f"💰 {code}: <b>{amount:,.2f}</b>" for code, amount in balances.items()]
         lines.append("\n<i>Musbat summa — TelTorg sizga qarzdor; manfiy summa — siz TelTorg’ga qarzdorsiz.</i>")
@@ -1029,8 +1089,18 @@ async def transfer_quantity(message:Message,state:FSMContext):
     except ValueError as e: await message.answer(str(e)); return
     d=await state.get_data(); db=SessionLocal()
     try:
-        if stock_balance(db,d["product_id"],d["source"])<qty:
-            await message.answer("Manba omborda yetarli qoldiq yo‘q."); return
+        locked_product = db.query(Product).filter(
+            Product.id == d["product_id"]
+        ).with_for_update().first()
+        if not locked_product:
+            await message.answer("Mahsulot topilmadi.", reply_markup=MENU)
+            return
+        available = stock_balance(db, d["product_id"], d["source"])
+        if available < qty:
+            await message.answer(
+                f"Manba omborda yetarli qoldiq yo‘q. Mavjud: {available} {locked_product.unit}"
+            )
+            return
         db.add(StockMovement(product_id=d["product_id"],warehouse_id=d["source"],movement_type="TRANSFER_OUT",quantity=qty))
         db.add(StockMovement(product_id=d["product_id"],warehouse_id=d["destination"],movement_type="TRANSFER_IN",quantity=qty))
         audit(db,"stock_transfer",f'product={d["product_id"]}; qty={qty}; {d["source"]}->{d["destination"]}')
@@ -1058,20 +1128,15 @@ async def report(message:Message):
         pcount=db.query(Product).count(); wcount=db.query(Warehouse).count(); hcount=db.query(Partner).count()
         ins=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="IN").scalar() or 0
         outs=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="OUT").scalar() or 0
-        balances={"USD":Decimal("0"),"UZS":Decimal("0"),"RUB":Decimal("0")}
-        for m in db.query(StockMovement).filter(StockMovement.movement_type.in_(("IN","OUT"))).all():
-            if m.currency in balances:
-                value=m.quantity*m.unit_price
-                balances[m.currency]+=value if m.movement_type=="IN" else -value
-        for pay in db.query(Payment).all():
-            if pay.direction=="TO_PARTNER": balances[pay.currency]-=pay.amount
-            else: balances[pay.currency]+=pay.amount
+        balances = partner_balances(db)
         await message.answer(
             "📊 UMUMIY HISOBOT\n\n"
             f"Mahsulot turlari: {pcount}\nOmborlar: {wcount}\nHamkorlar: {hcount}\n"
             f"Jami kirim: {ins}\nJami chiqim: {outs}\n\n"
             f"Hisob-kitob (musbat — hamkorga qarz):\n"
-            f"USD: {balances['USD']:.2f}\nUZS: {balances['UZS']:.2f}"
+            f"USD: {balances['USD']:.2f}\n"
+            f"UZS: {balances['UZS']:.2f}\n"
+            f"RUB: {balances['RUB']:.2f}"
         )
     finally: db.close()
 
