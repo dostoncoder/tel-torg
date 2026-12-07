@@ -82,7 +82,7 @@ MENU = kb([
     ["🤝 Hamkorlar", "💳 To‘lovlar"],
     ["📥 Kirim", "📤 Chiqim"],
     ["🔄 Omborlararo o'tkazma", "📊 Hisobot"],
-    ["📦 Ombor qoldig‘i", "🌐 Web panel"],
+    ["📦 Ombor qoldig‘i"],
     ["👥 Botdagi foydalanuvchilar"],
 ])
 PRODUCT_MENU = kb([
