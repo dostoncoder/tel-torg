@@ -31,6 +31,10 @@ class PartnerForm(StatesGroup):
     phone = State()
     chat_id = State()
 
+class PartnerTelegramLinkForm(StatesGroup):
+    partner_id = State()
+    chat_id = State()
+
 class PartnerDeleteForm(StatesGroup):
     partner_id = State()
     confirm = State()
@@ -96,6 +100,7 @@ WAREHOUSE_MENU = kb([
 PARTNER_MENU = kb([
     ["➕ Hamkor qo‘shish", "📋 Hamkorlar ro‘yxati"],
     ["🔎 Hamkor qidirish", "🗑 Hamkor o‘chirish"],
+    ["🆔 Telegram ID biriktirish"],
     ["🔔 Guruh ulash"],
     ["⬅️ Bosh menyu"],
 ])
@@ -537,6 +542,88 @@ async def partner_chat_id(message: Message, state: FSMContext):
     finally:
         db.close()
         await state.clear()
+
+@dp.message(F.text == "🆔 Telegram ID biriktirish")
+async def partner_telegram_link_start(message: Message, state: FSMContext):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu amal faqat admin uchun.")
+        return
+    await state.clear()
+    await state.set_state(PartnerTelegramLinkForm.partner_id)
+    await message.answer(
+        "Telegram ID biriktiriladigan hamkorning ID raqamini kiriting. "
+        "Hamkorlar ro‘yxatidan # raqamni oling:",
+        reply_markup=CANCEL
+    )
+
+
+@dp.message(PartnerTelegramLinkForm.partner_id)
+async def partner_telegram_link_choose(message: Message, state: FSMContext):
+    if not is_admin_user(message.from_user.id):
+        await state.clear()
+        await message.answer("Bu amal faqat admin uchun.")
+        return
+    raw = (message.text or "").strip()
+    if not raw.isdigit():
+        await message.answer("Hamkor ID faqat raqam bo‘lishi kerak.")
+        return
+    partner_id = int(raw)
+    db = SessionLocal()
+    try:
+        partner = db.get(Partner, partner_id)
+        if not partner:
+            await message.answer("Bunday ID bilan hamkor topilmadi. Qayta kiriting:")
+            return
+        await state.update_data(partner_id=partner_id)
+        await state.set_state(PartnerTelegramLinkForm.chat_id)
+        await message.answer(
+            f"Tanlangan hamkor: {partner.name}\\n"
+            "Endi hamkorning Telegram ID raqamini kiriting. "
+            "Hamkor botda /start bosib, /myid yuborishi kerak."
+        )
+    finally:
+        db.close()
+
+
+@dp.message(PartnerTelegramLinkForm.chat_id)
+async def partner_telegram_link_save(message: Message, state: FSMContext):
+    if not is_admin_user(message.from_user.id):
+        await state.clear()
+        await message.answer("Bu amal faqat admin uchun.")
+        return
+    chat_id = (message.text or "").strip()
+    if not chat_id.lstrip("-").isdigit():
+        await message.answer("Telegram ID faqat raqamlardan iborat bo‘lishi kerak. Qayta kiriting:")
+        return
+    data = await state.get_data()
+    db = SessionLocal()
+    try:
+        partner = db.get(Partner, data["partner_id"])
+        if not partner:
+            await message.answer("Hamkor topilmadi. Jarayon bekor qilindi.", reply_markup=PARTNER_MENU)
+            await state.clear()
+            return
+        duplicate = db.query(Partner).filter(
+            Partner.telegram_chat_id == chat_id,
+            Partner.id != partner.id
+        ).first()
+        if duplicate:
+            await message.answer("Bu Telegram ID boshqa hamkorga biriktirilgan. Boshqa ID kiriting:")
+            return
+        partner.telegram_chat_id = chat_id
+        audit(db, "partner_telegram_id_linked", f"partner={partner.id}; telegram_id={chat_id}")
+        db.commit()
+        await message.answer(
+            f"✅ Telegram ID biriktirildi.\\nHamkor: {partner.name}\\nTelegram ID: {chat_id}",
+            reply_markup=PARTNER_MENU
+        )
+        await state.clear()
+    except Exception as exc:
+        db.rollback()
+        await message.answer(f"Saqlashda xatolik: {exc}")
+    finally:
+        db.close()
+
 
 @dp.message(F.text == "🔔 Guruh ulash")
 async def partner_group_link_help(message: Message):
