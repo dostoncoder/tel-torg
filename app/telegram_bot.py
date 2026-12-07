@@ -1104,9 +1104,15 @@ async def transfer_quantity(message:Message,state:FSMContext):
         db.add(StockMovement(product_id=d["product_id"],warehouse_id=d["source"],movement_type="TRANSFER_OUT",quantity=qty))
         db.add(StockMovement(product_id=d["product_id"],warehouse_id=d["destination"],movement_type="TRANSFER_IN",quantity=qty))
         audit(db,"stock_transfer",f'product={d["product_id"]}; qty={qty}; {d["source"]}->{d["destination"]}')
-        db.commit(); await message.answer("✅ Omborlararo o‘tkazma bajarildi.",reply_markup=MENU)
-    except Exception as e: db.rollback(); await message.answer(f"Xatolik: {e}",reply_markup=MENU)
-    finally: db.close(); await state.clear()
+        db.commit()
+        await state.clear()
+        await message.answer("✅ Omborlararo o‘tkazma bajarildi.", reply_markup=MENU)
+    except Exception as e:
+        db.rollback()
+        await state.clear()
+        await message.answer(f"Xatolik: {e}", reply_markup=MENU)
+    finally:
+        db.close()
 
 # STOCK AND REPORTS
 @dp.message(F.text == "📦 Ombor qoldig‘i")
@@ -1126,14 +1132,14 @@ async def report(message:Message):
     db=SessionLocal()
     try:
         pcount=db.query(Product).count(); wcount=db.query(Warehouse).count(); hcount=db.query(Partner).count()
-        ins=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="IN").scalar() or 0
-        outs=db.query(func.sum(StockMovement.quantity)).filter(StockMovement.movement_type=="OUT").scalar() or 0
+        in_count = db.query(StockMovement).filter(StockMovement.movement_type == "IN").count()
+        out_count = db.query(StockMovement).filter(StockMovement.movement_type == "OUT").count()
         balances = partner_balances(db)
         await message.answer(
             "📊 UMUMIY HISOBOT\n\n"
             f"Mahsulot turlari: {pcount}\nOmborlar: {wcount}\nHamkorlar: {hcount}\n"
-            f"Jami kirim: {ins}\nJami chiqim: {outs}\n\n"
-            f"Hisob-kitob (musbat — hamkorga qarz):\n"
+            f"Kirim operatsiyalari: {in_count}\nChiqim operatsiyalari: {out_count}\n\n"
+            f"Hisob-kitob (musbat — TelTorg hamkorga qarzdor):\n"
             f"USD: {balances['USD']:.2f}\n"
             f"UZS: {balances['UZS']:.2f}\n"
             f"RUB: {balances['RUB']:.2f}"
@@ -1152,7 +1158,7 @@ async def bot_users_list(message: Message):
     db = SessionLocal()
     try:
         total = db.query(BotUser).count()
-        rows = db.query(BotUser).order_by(BotUser.last_seen_at.desc()).limit(50).all()
+        rows = db.query(BotUser).order_by(BotUser.last_seen_at.desc()).all()
         if not rows:
             await message.answer("Hozircha botda /start bosgan foydalanuvchilar yo‘q.")
             return
@@ -1172,8 +1178,7 @@ async def bot_users_list(message: Message):
             )
         # Telegram xabar limiti 4096 belgi; ro‘yxatni bo‘lib yuboramiz.
         output = "\n".join(lines)
-        for start in range(0, len(output), 3800):
-            await message.answer(output[start:start + 3800], parse_mode="HTML")
+        await send_long_message(message, output, parse_mode="HTML")
     finally:
         db.close()
 
