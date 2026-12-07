@@ -577,7 +577,7 @@ async def partner_telegram_link_choose(message: Message, state: FSMContext):
         await state.update_data(partner_id=partner_id)
         await state.set_state(PartnerTelegramLinkForm.chat_id)
         await message.answer(
-            f"Tanlangan hamkor: {partner.name}\\n"
+            f"Tanlangan hamkor: {partner.name}\n"
             "Endi hamkorning Telegram ID raqamini kiriting. "
             "Hamkor botda /start bosib, /myid yuborishi kerak."
         )
@@ -614,7 +614,7 @@ async def partner_telegram_link_save(message: Message, state: FSMContext):
         audit(db, "partner_telegram_id_linked", f"partner={partner.id}; telegram_id={chat_id}")
         db.commit()
         await message.answer(
-            f"✅ Telegram ID biriktirildi.\\nHamkor: {partner.name}\\nTelegram ID: {chat_id}",
+            f"✅ Telegram ID biriktirildi.\nHamkor: {partner.name}\nTelegram ID: {chat_id}",
             reply_markup=PARTNER_MENU
         )
         await state.clear()
