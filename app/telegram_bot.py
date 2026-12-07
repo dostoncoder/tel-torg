@@ -599,7 +599,7 @@ async def partner_delete_start(message: Message, state: FSMContext):
         if not rows:
             await message.answer("O‘chirish uchun hamkor mavjud emas.", reply_markup=PARTNER_MENU)
             return
-        listing = "\n".join(f"{p.id}. {p.name} — {p.phone or 'tel yo‘q'}" for p in rows[:50])
+        listing = "\n".join(f"{p.id}. {p.name} — {p.phone or 'tel yo‘q'}" for p in rows)
         await state.set_state(PartnerDeleteForm.partner_id)
         await message.answer(
             "🗑 <b>HAMKORNI O‘CHIRISH</b>\n\n"
@@ -692,7 +692,7 @@ async def begin_movement(message, state, kind):
         await state.set_state(MovementForm.product)
         await message.answer(
             "📦 Mahsulotni tugmalardan tanlang:",
-            reply_markup=choice_keyboard(products[:50])
+            reply_markup=choice_keyboard(products)
         )
     finally:
         db.close()
@@ -727,7 +727,7 @@ async def movement_product(message: Message, state: FSMContext):
         await state.set_state(MovementForm.warehouse)
         await message.answer(
             f"🏬 {product.name} uchun omborni tanlang:",
-            reply_markup=choice_keyboard(warehouses[:50])
+            reply_markup=choice_keyboard(warehouses)
         )
     finally:
         db.close()
@@ -798,7 +798,7 @@ async def movement_currency(message: Message, state: FSMContext):
     if partners:
         await message.answer(
             "🤝 Hamkorni tanlang (ixtiyoriy):",
-            reply_markup=choice_keyboard(partners[:50], include_none=True)
+            reply_markup=choice_keyboard(partners, include_none=True)
         )
     else:
         await state.update_data(partner_id=None)
@@ -991,7 +991,7 @@ async def payment_start(message: Message, state: FSMContext):
         partners=db.query(Partner).order_by(Partner.name).all()
         if not partners: await message.answer("Avval hamkor qo‘shing."); return
         await state.set_state(PaymentForm.partner)
-        await message.answer("Hamkor ID raqamini tanlang:\n"+"\n".join(f"{p.id}. {p.name}" for p in partners[:50]),reply_markup=CANCEL)
+        await message.answer("Hamkor ID raqamini tanlang:\n"+"\n".join(f"{p.id}. {p.name}" for p in partners),reply_markup=CANCEL)
     finally: db.close()
 
 @dp.message(PaymentForm.partner)
@@ -1045,7 +1045,7 @@ async def transfer_start(message:Message,state:FSMContext):
         products=db.query(Product).all(); warehouses=db.query(Warehouse).all()
         if not products or len(warehouses)<2: await message.answer("O‘tkazma uchun kamida bitta mahsulot va ikkita ombor kerak."); return
         await state.set_state(TransferForm.product)
-        await message.answer("Mahsulot ID:\n"+"\n".join(f"{p.id}. {p.name}" for p in products[:50]),reply_markup=CANCEL)
+        await message.answer("Mahsulot ID:\n"+"\n".join(f"{p.id}. {p.name}" for p in products),reply_markup=CANCEL)
     finally: db.close()
 
 @dp.message(TransferForm.product)
@@ -1181,6 +1181,195 @@ async def bot_users_list(message: Message):
         await send_long_message(message, output, parse_mode="HTML")
     finally:
         db.close()
+
+
+
+class AdminEditForm(StatesGroup):
+    payload = State()
+
+
+@dp.message(Command("editproduct"))
+async def edit_product_start(message: Message, state: FSMContext):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu buyruq faqat admin uchun."); return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /editproduct ID"); return
+    db = SessionLocal()
+    try:
+        obj = db.get(Product, int(parts[1]))
+        if not obj:
+            await message.answer("Mahsulot topilmadi."); return
+        await state.clear()
+        await state.update_data(edit_type="product", edit_id=obj.id)
+        await state.set_state(AdminEditForm.payload)
+        await message.answer(
+            "Yangi ma'lumotlarni | bilan ajratib yuboring:\n"
+            "SKU | Nomi | Birlik | Izoh (izoh yo‘q bo‘lsa -)\n"
+            f"Hozirgi: {obj.sku} | {obj.name} | {obj.unit} | {obj.note or '-'}",
+            reply_markup=CANCEL
+        )
+    finally: db.close()
+
+
+@dp.message(Command("editwarehouse"))
+async def edit_warehouse_start(message: Message, state: FSMContext):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu buyruq faqat admin uchun."); return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /editwarehouse ID"); return
+    db = SessionLocal()
+    try:
+        obj = db.get(Warehouse, int(parts[1]))
+        if not obj:
+            await message.answer("Ombor topilmadi."); return
+        await state.clear()
+        await state.update_data(edit_type="warehouse", edit_id=obj.id)
+        await state.set_state(AdminEditForm.payload)
+        await message.answer(
+            "Yangi ma'lumotlarni yuboring: Ombor nomi | Manzil/izoh (- bo‘sh)",
+            reply_markup=CANCEL
+        )
+    finally: db.close()
+
+
+@dp.message(Command("editpartner"))
+async def edit_partner_start(message: Message, state: FSMContext):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu buyruq faqat admin uchun."); return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /editpartner ID"); return
+    db = SessionLocal()
+    try:
+        obj = db.get(Partner, int(parts[1]))
+        if not obj:
+            await message.answer("Hamkor topilmadi."); return
+        await state.clear()
+        await state.update_data(edit_type="partner", edit_id=obj.id)
+        await state.set_state(AdminEditForm.payload)
+        await message.answer(
+            "Yangi ma'lumotlarni yuboring: Hamkor nomi | Telefon (- bo‘sh) | Telegram ID (- bo‘sh)",
+            reply_markup=CANCEL
+        )
+    finally: db.close()
+
+
+@dp.message(AdminEditForm.payload)
+async def admin_edit_save(message: Message, state: FSMContext):
+    data = await state.get_data()
+    fields = [x.strip() for x in (message.text or "").split("|")]
+    db = SessionLocal()
+    try:
+        kind, obj_id = data.get("edit_type"), data.get("edit_id")
+        if kind == "product":
+            if len(fields) != 4 or not all(fields[:3]):
+                await message.answer("4 ta maydon yuboring: SKU | Nomi | Birlik | Izoh"); return
+            obj = db.get(Product, obj_id)
+            if not obj: await message.answer("Mahsulot topilmadi."); return
+            duplicate = db.query(Product).filter(Product.sku == fields[0], Product.id != obj_id).first()
+            if duplicate: await message.answer("Bu SKU boshqa mahsulotda ishlatilgan."); return
+            obj.sku, obj.name, obj.unit, obj.note = fields[0], fields[1], fields[2], "" if fields[3] == "-" else fields[3]
+        elif kind == "warehouse":
+            if len(fields) != 2 or not fields[0]:
+                await message.answer("2 ta maydon yuboring: Nomi | Manzil"); return
+            obj = db.get(Warehouse, obj_id)
+            if not obj: await message.answer("Ombor topilmadi."); return
+            duplicate = db.query(Warehouse).filter(Warehouse.name == fields[0], Warehouse.id != obj_id).first()
+            if duplicate: await message.answer("Bunday ombor nomi mavjud."); return
+            obj.name, obj.location = fields[0], "" if fields[1] == "-" else fields[1]
+        elif kind == "partner":
+            if len(fields) != 3 or not fields[0]:
+                await message.answer("3 ta maydon yuboring: Nomi | Telefon | Telegram ID"); return
+            chat_id = "" if fields[2] == "-" else fields[2]
+            if chat_id and not chat_id.lstrip("-").isdigit():
+                await message.answer("Telegram ID raqam bo‘lishi kerak."); return
+            obj = db.get(Partner, obj_id)
+            if not obj: await message.answer("Hamkor topilmadi."); return
+            if chat_id and db.query(Partner).filter(Partner.telegram_chat_id == chat_id, Partner.id != obj_id).first():
+                await message.answer("Bu Telegram ID boshqa hamkorga biriktirilgan."); return
+            obj.name, obj.phone, obj.telegram_chat_id = fields[0], "" if fields[1] == "-" else fields[1], chat_id
+        else:
+            await message.answer("Tahrirlash holati topilmadi."); return
+        audit(db, kind + "_updated", f"id={obj_id}")
+        db.commit()
+        await message.answer("✅ Ma'lumotlar yangilandi.", reply_markup=MENU)
+        await state.clear()
+    except Exception as exc:
+        db.rollback()
+        await message.answer(f"Saqlashda xatolik: {exc}")
+    finally: db.close()
+
+
+@dp.message(Command("reversemove"))
+async def reverse_movement(message: Message):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu buyruq faqat admin uchun."); return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /reversemove ID (faqat IN/OUT operatsiyalari)"); return
+    movement_id = int(parts[1])
+    db = SessionLocal()
+    try:
+        original = db.get(StockMovement, movement_id)
+        if not original or original.movement_type not in ("IN", "OUT"):
+            await message.answer("Kirim/chiqim operatsiyasi topilmadi. Omborlararo transferni bu buyruq bilan bekor qilib bo‘lmaydi."); return
+        marker = f"[REVERSAL_OF_MOVEMENT:{movement_id}]"
+        if db.query(StockMovement.id).filter(StockMovement.note.like(f"%{marker}%")).first():
+            await message.answer("Bu operatsiya avval bekor qilingan."); return
+        product = db.query(Product).filter(Product.id == original.product_id).with_for_update().first()
+        reverse_type = "OUT" if original.movement_type == "IN" else "IN"
+        if reverse_type == "OUT":
+            available = stock_balance(db, original.product_id, original.warehouse_id)
+            if available < original.quantity:
+                await message.answer(f"Bekor qilish mumkin emas: omborda {available} {product.unit if product else ''} qoldi."); return
+        reversal = StockMovement(
+            product_id=original.product_id, warehouse_id=original.warehouse_id,
+            partner_id=original.partner_id, movement_type=reverse_type,
+            quantity=original.quantity, unit_price=original.unit_price,
+            currency=original.currency, note=f"{marker} Asl operatsiya #{movement_id} bekor qilindi"
+        )
+        db.add(reversal)
+        audit(db, "stock_movement_reversed", f"original={movement_id}; reversal={reverse_type}")
+        db.commit()
+        await message.answer(f"✅ #{movement_id} operatsiya qarama-qarshi {reverse_type} yozuvi bilan bekor qilindi.")
+    except Exception as exc:
+        db.rollback()
+        await message.answer(f"Bekor qilishda xatolik: {exc}")
+    finally: db.close()
+
+
+@dp.message(Command("reversepayment"))
+async def reverse_payment(message: Message):
+    if not is_admin_user(message.from_user.id):
+        await message.answer("Bu buyruq faqat admin uchun."); return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: /reversepayment ID"); return
+    payment_id = int(parts[1])
+    db = SessionLocal()
+    try:
+        original = db.get(Payment, payment_id)
+        if not original:
+            await message.answer("To‘lov topilmadi."); return
+        marker = f"[REVERSAL_OF_PAYMENT:{payment_id}]"
+        if db.query(Payment.id).filter(Payment.note.like(f"%{marker}%")).first():
+            await message.answer("Bu to‘lov avval bekor qilingan."); return
+        reverse_direction = "FROM_PARTNER" if original.direction == "TO_PARTNER" else "TO_PARTNER"
+        db.add(Payment(
+            partner_id=original.partner_id, direction=reverse_direction,
+            amount=original.amount, currency=original.currency,
+            note=f"{marker} Asl to‘lov #{payment_id} bekor qilindi"
+        ))
+        audit(db, "payment_reversed", f"original={payment_id}; reversal={reverse_direction}")
+        db.commit()
+        await message.answer(f"✅ #{payment_id} to‘lov qarama-qarshi yozuv bilan bekor qilindi.")
+    except Exception as exc:
+        db.rollback()
+        await message.answer(f"Bekor qilishda xatolik: {exc}")
+    finally: db.close()
+
 
 @dp.message()
 async def fallback(message:Message):
