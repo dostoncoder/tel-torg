@@ -12,6 +12,7 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from sqlalchemy import func, or_
 
 from .config import settings
+from .devsms import send_incoming_stock_sms
 from .db import SessionLocal, Base, engine, migrate_telegram_id_column, migrate_partner_notification_column
 from .models import Product, Warehouse, Partner, PartnerAccount, StockMovement, Payment, AuditLog, BotUser
 
@@ -955,6 +956,8 @@ async def movement_note(message: Message, state: FSMContext):
         product = db.get(Product, data["product_id"])
         warehouse = db.get(Warehouse, data["warehouse_id"])
         if partner:
+            if data["kind"] == "IN":
+                send_incoming_stock_sms(partner, obj)
             partner_chat_id = partner.telegram_chat_id.strip() or None
             created_at = obj.created_at or datetime.utcnow()
             direction = "KIRIM" if data["kind"] == "IN" else "CHIQIM"
