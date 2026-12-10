@@ -226,6 +226,10 @@ def parse_positive(value, label="Miqdor"):
     except (InvalidOperation, ValueError, AttributeError):
         raise ValueError(f"{label} noldan katta son bo‘lishi kerak.")
 
+def format_quantity(value):
+    """Show whole quantities without database-added trailing decimal zeros."""
+    return format(Decimal(str(value)).normalize(), "f")
+
 
 def stock_balance(db, product_id, warehouse_id):
     rows = db.query(StockMovement.movement_type, func.sum(StockMovement.quantity)).filter(
@@ -966,7 +970,7 @@ async def movement_note(message: Message, state: FSMContext):
                 "━━━━━━━━━━━━━━━━━━\n"
                 f"🤝 <b>Hamkor:</b> {partner.name}\n"
                 f"📱 <b>Mahsulot:</b> {product.name if product else '-'}\n"
-                f"📊 <b>Miqdori:</b> {obj.quantity} {product.unit if product else ''}\n"
+                f"📊 <b>Miqdori:</b> {format_quantity(obj.quantity)} {product.unit if product else ''}\n"
                 f"💰 <b>Birlik narxi:</b> {obj.unit_price:,.2f} {obj.currency}\n"
                 f"🏬 <b>Ombor:</b> {warehouse.name if warehouse else '-'}\n"
                 f"📅 <b>Sana:</b> {created_at.strftime('%d.%m.%Y')}  {created_at.strftime('%H:%M')}"
@@ -978,7 +982,7 @@ async def movement_note(message: Message, state: FSMContext):
             "✅ <b>" + ("KIRIM" if data["kind"] == "IN" else "CHIQIM") + " SAQLANDI</b>\n"
             "━━━━━━━━━━━━━━━━━━\n"
             f"📱 Mahsulot: {saved_product.name if saved_product else '-'}\n"
-            f"📊 Miqdor: {obj.quantity} {saved_product.unit if saved_product else ''}\n"
+            f"📊 Miqdor: {format_quantity(obj.quantity)} {saved_product.unit if saved_product else ''}\n"
             f"💰 Narx: {obj.unit_price:,.2f} {obj.currency}\n"
             f"🤝 Hamkor: {saved_partner.name if saved_partner else '-'}\n"
             f"🏬 Ombor: {saved_warehouse.name if saved_warehouse else '-'}",
@@ -1014,7 +1018,7 @@ async def partner_my_movements(message: Message):
         lines = ["📥 <b>SIZNING KIRIM-CHIQIMLARINGIZ</b>", ""]
         for m in rows:
             label = "📥 Kirim" if m.movement_type == "IN" else ("📤 Chiqim" if m.movement_type == "OUT" else m.movement_type)
-            lines.append(f"{label} — <b>{m.product.name}</b>\n📊 {m.quantity} {m.product.unit} | 💰 {m.unit_price:,.2f} {m.currency}\n🏬 {m.warehouse.name} | 🗓 {m.created_at.strftime('%d.%m.%Y %H:%M')}\n")
+            lines.append(f"{label} — <b>{m.product.name}</b>\n📊 {format_quantity(m.quantity)} {m.product.unit} | 💰 {m.unit_price:,.2f} {m.currency}\n🏬 {m.warehouse.name} | 🗓 {m.created_at.strftime('%d.%m.%Y %H:%M')}\n")
         await message.answer("\n".join(lines)[:3900] if rows else "Sizga tegishli kirim yoki chiqimlar hali mavjud emas.", parse_mode="HTML", reply_markup=PARTNER_HOME)
     finally:
         db.close()
