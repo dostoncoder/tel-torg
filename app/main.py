@@ -11,6 +11,7 @@ from .config import settings
 from .db import Base, engine, get_db
 from .models import Warehouse, Partner, PartnerAccount, Product, StockMovement, Payment, AuditLog
 from .security import is_authenticated
+from .devsms import send_incoming_stock_sms
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title=settings.app_name)
@@ -274,6 +275,8 @@ def add_movement(request: Request, product_id: int = Form(...), warehouse_id: in
             partner = db.get(Partner, p_id)
             if partner:
                 send_partner_telegram(partner, movement)
+                if movement_type == "IN":
+                    send_incoming_stock_sms(partner, movement)
         direction_label = "KIRIM" if movement_type == "IN" else "CHIQIM"
         notify_admins_telegram(
             f"<b>📦 MAHSULOT {direction_label} QILINDI</b>\n"
